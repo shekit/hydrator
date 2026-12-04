@@ -7,7 +7,8 @@ let package = Package(
         .macOS(.v14)
     ],
     products: [
-        .library(name: "HydrateCore", targets: ["HydrateCore"])
+        .library(name: "HydrateCore", targets: ["HydrateCore"]),
+        .library(name: "HydrateVision", targets: ["HydrateVision"])
     ],
     targets: [
         .target(
@@ -24,10 +25,25 @@ let package = Package(
                 .linkedFramework("UniformTypeIdentifiers")
             ]
         ),
+        .target(
+            name: "HydrateVision",
+            path: "src/HydrateVision",
+            linkerSettings: [
+                .linkedFramework("CoreML"),
+                .linkedFramework("Vision"),
+                .linkedFramework("CoreVideo"),
+                .linkedFramework("CoreGraphics")
+            ]
+        ),
         .testTarget(
             name: "HydrateCoreTests",
             dependencies: ["HydrateCore"],
             path: "tests/HydrateCoreTests"
+        ),
+        .testTarget(
+            name: "HydrateVisionTests",
+            dependencies: ["HydrateVision"],
+            path: "tests/HydrateVisionTests"
         )
     ]
 )
