@@ -78,9 +78,17 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { self?.refreshPermissions() }
                 },
                 onRequestCameraPermission: { [weak self] in
-                    CameraCaptureService.requestPermission { _ in
-                        self?.refreshPermissions()
+                    switch CameraCaptureService.permissionState() {
+                    case .notDetermined:
+                        CameraCaptureService.requestPermission { _ in
+                            self?.refreshPermissions()
+                        }
+                    default:
+                        self?.openPrivacyPane("Privacy_Camera")
                     }
+                },
+                onRelaunchApp: { [weak self] in
+                    self?.relaunchApp()
                 },
                 onClearLog: { [weak self] in
                     self?.sessionController.updateSettings {
@@ -95,6 +103,13 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
         setupStatusItem()
         installHotkeys()
         observeScreenChanges()
+        NotificationCenter.default.addObserver(
+            forName: NSApplication.didBecomeActiveNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.refreshPermissions()
+        }
         startIdleTimer()
     }
 
@@ -342,5 +357,14 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(anchor)") {
             NSWorkspace.shared.open(url)
         }
+    }
+
+    private func relaunchApp() {
+        let bundleURL = Bundle.main.bundleURL
+        let task = Process()
+        task.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+        task.arguments = ["-n", bundleURL.path]
+        try? task.run()
+        NSApp.terminate(nil)
     }
 }

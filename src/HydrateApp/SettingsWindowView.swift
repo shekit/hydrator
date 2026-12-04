@@ -10,6 +10,7 @@ struct SettingsWindowView: View {
     let onToggleFastCascade: (Bool) -> Void
     let onRequestScreenPermission: () -> Void
     let onRequestCameraPermission: () -> Void
+    let onRelaunchApp: () -> Void
     let onClearLog: () -> Void
 
     private let intervals = [15, 30, 45, 60]
@@ -90,6 +91,8 @@ struct SettingsWindowView: View {
                             .foregroundStyle(.secondary)
                     } else {
                         Button("Enable") { onRequestScreenPermission() }
+                            .controlSize(.small)
+                        Button("Relaunch") { onRelaunchApp() }
                             .controlSize(.small)
                     }
                 }

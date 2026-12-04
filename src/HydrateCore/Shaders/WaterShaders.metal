@@ -253,8 +253,8 @@ fragment float4 waterFragment(
         float2 radialDir = dist > 0.0001 ? (metricDiff / dist) : float2(0.0, 1.0);
 
         float maxRadius = length(float2(u.aspectRatio * 0.55, 0.55)) + 0.25;
-        float frontRadius = mix(0.11, maxRadius, easedP);
-        float trailRadius = mix(0.08, maxRadius * 0.82, easedP);
+        float frontRadius = mix(0.15, maxRadius, easedP);
+        float trailRadius = mix(0.11, maxRadius * 0.82, easedP);
 
         float d1 = dist - frontRadius;
         float env1 = exp(-(d1 * d1) / (2.0 * 0.062 * 0.062));

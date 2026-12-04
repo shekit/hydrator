@@ -159,23 +159,23 @@ struct CenterCameraHUDView: View {
     }
 
     var body: some View {
-        VStack(spacing: 14) {
+        VStack(spacing: 16) {
             ZStack {
-                ConfirmationBubbleBurst(progress: model.confirmProgress, baseRadius: 108)
-                    .frame(width: 440, height: 440)
+                ConfirmationBubbleBurst(progress: model.confirmProgress, baseRadius: 140)
+                    .frame(width: 560, height: 560)
 
                 ZStack {
                     if model.errorMessage == nil {
                         CameraPreviewRepresentable(session: session)
-                            .frame(width: 196, height: 196)
+                            .frame(width: 256, height: 256)
                             .clipShape(Circle())
                     } else {
                         Circle()
                             .fill(Color.black.opacity(0.45))
-                            .frame(width: 196, height: 196)
+                            .frame(width: 256, height: 256)
                             .overlay(
                                 Image(systemName: "video.slash.fill")
-                                    .font(.system(size: 38))
+                                    .font(.system(size: 48))
                                     .foregroundStyle(.white.opacity(0.85))
                             )
                     }
@@ -183,32 +183,32 @@ struct CenterCameraHUDView: View {
                     if model.isConfirmed {
                         Circle()
                             .fill(Color(red: 0.12, green: 0.78, blue: 0.42).opacity(0.32))
-                            .frame(width: 196, height: 196)
+                            .frame(width: 256, height: 256)
                             .overlay(
                                 Image(systemName: "checkmark")
-                                    .font(.system(size: 56, weight: .bold))
+                                    .font(.system(size: 72, weight: .bold))
                                     .foregroundStyle(.white)
-                                    .shadow(color: Color.black.opacity(0.35), radius: 8)
+                                    .shadow(color: Color.black.opacity(0.35), radius: 10)
                             )
                             .transition(.scale.combined(with: .opacity))
                     }
 
                     Circle()
-                        .stroke(Color.white.opacity(0.24), lineWidth: 9)
-                        .frame(width: 214, height: 214)
+                        .stroke(Color.white.opacity(0.24), lineWidth: 11)
+                        .frame(width: 278, height: 278)
 
                     Circle()
                         .trim(from: 0, to: CGFloat(min(max(progress, 0.0), 1.0)))
-                        .stroke(ringColor, style: StrokeStyle(lineWidth: 9.5, lineCap: .round))
+                        .stroke(ringColor, style: StrokeStyle(lineWidth: 11.5, lineCap: .round))
                         .rotationEffect(.degrees(-90))
-                        .frame(width: 214, height: 214)
+                        .frame(width: 278, height: 278)
                         .animation(.easeOut(duration: 0.12), value: progress)
                 }
-                .shadow(color: haloColor, radius: model.isConfirmed ? 34 : 20)
+                .shadow(color: haloColor, radius: model.isConfirmed ? 40 : 24)
                 .scaleEffect(model.isConfirmed ? 1.04 : 1.0)
                 .animation(.spring(response: 0.3, dampingFraction: 0.65), value: model.isConfirmed)
             }
-            .frame(width: 440, height: 260)
+            .frame(width: 560, height: 340)
 
             // Minimal cue below circle: drink cup icon while waiting, large minimal percentage while sipping
             ZStack {
@@ -221,29 +221,29 @@ struct CenterCameraHUDView: View {
                         .padding(.vertical, 6)
                         .background(Color.black.opacity(0.55), in: Capsule())
                 } else if model.isConfirmed {
-                    Color.clear.frame(height: 46)
+                    Color.clear.frame(height: 52)
                 } else if isSipping {
                     Text("\(Int((progress * 100).rounded()))%")
-                        .font(.system(size: 42, weight: .light, design: .rounded))
+                        .font(.system(size: 48, weight: .light, design: .rounded))
                         .monospacedDigit()
                         .foregroundStyle(.white)
                         .shadow(color: Color.black.opacity(0.45), radius: 10, y: 2)
                 } else if let snap = model.snapshot, !snap.faceDetected && snap.absentSeconds >= 5.0 {
                     let left = max(0, Int((60.0 - snap.absentSeconds).rounded(.up)))
                     Text("\(left)s")
-                        .font(.system(size: 20, weight: .light, design: .monospaced))
+                        .font(.system(size: 22, weight: .light, design: .monospaced))
                         .foregroundStyle(.white.opacity(0.75))
                         .shadow(color: Color.black.opacity(0.4), radius: 6)
                 } else {
                     Image(systemName: "cup.and.saucer.fill")
-                        .font(.system(size: 32, weight: .light))
+                        .font(.system(size: 36, weight: .light))
                         .foregroundStyle(.white.opacity(0.92))
                         .shadow(color: Color.black.opacity(0.4), radius: 10, y: 2)
                 }
             }
-            .frame(height: 50)
+            .frame(height: 56)
         }
-        .frame(width: 440, height: 340)
+        .frame(width: 560, height: 430)
         .opacity(model.isConfirmed ? max(0.0, 1.0 - max(0.0, (model.confirmProgress - 0.72) / 0.28)) : 1.0)
     }
 }
@@ -283,7 +283,7 @@ final class CameraHUDPanelController {
     init(session: AVCaptureSession, onDismiss: @escaping () -> Void) {
         let hudView = CenterCameraHUDView(model: viewModel, session: session)
         let centerHost = NSHostingView(rootView: hudView)
-        centerHost.frame = NSRect(x: 0, y: 0, width: 440, height: 340)
+        centerHost.frame = NSRect(x: 0, y: 0, width: 560, height: 430)
 
         let cPanel = NSPanel(
             contentRect: centerHost.frame,

@@ -57,7 +57,7 @@ fi
 if [ "$SIGN_ID" = "-" ]; then
   codesign --force --deep --sign - "$APP_BUNDLE" 2>&1 | sed "s|$REPO_ROOT/||g"
 else
-  if ! codesign --force --deep --options runtime --sign "$SIGN_ID" "$APP_BUNDLE" 2>&1 | sed "s|$REPO_ROOT/||g"; then
+  if ! codesign --force --deep --options runtime --entitlements "resources/Hydrator.entitlements" --sign "$SIGN_ID" "$APP_BUNDLE" 2>&1 | sed "s|$REPO_ROOT/||g"; then
     echo "Fallback to ad-hoc signing..."
     codesign --force --deep --sign - "$APP_BUNDLE" 2>&1 | sed "s|$REPO_ROOT/||g"
   fi

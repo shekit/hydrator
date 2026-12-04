@@ -102,7 +102,7 @@ public final class ScreenCaptureService {
             snapshots[id] = .empty(displayID: id)
         }
 
-        guard (includeRefraction || includeFloatingWindows), Self.hasScreenRecordingPermission() else {
+        guard (includeRefraction || includeFloatingWindows) else {
             return snapshots
         }
 
@@ -158,8 +158,8 @@ public final class ScreenCaptureService {
                     for (desc, normFrame) in selected {
                         guard let scWin = scWindowByID[desc.windowID] else { continue }
                         let winFilter = SCContentFilter(desktopIndependentWindow: scWin)
-                        let wPx = max(64, min(Int(desc.frame.width), 1920))
-                        let hPx = max(48, min(Int(desc.frame.height), 1200))
+                        let wPx = max(64, min(Int(desc.frame.width * 2), 1920))
+                        let hPx = max(48, min(Int(desc.frame.height * 2), 1200))
                         if let tex = await captureImageTexture(filter: winFilter, width: wPx, height: hPx) {
                             capturedFloating.append(
                                 CapturedFloatingWindow(
@@ -169,6 +169,8 @@ public final class ScreenCaptureService {
                             )
                         }
                     }
+
+                    NSLog("Hydrator capture display %u: backdrop=%@ floatingWindows=%d", displayID, backdropTex != nil ? "ok" : "nil", capturedFloating.count)
 
                     await startLiveBackdropStream(
                         displayID: displayID,
