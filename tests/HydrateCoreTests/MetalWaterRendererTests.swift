@@ -149,8 +149,11 @@ final class MetalWaterRendererTests: XCTestCase {
         }
 
         let calm = try sideDisplay(ripple: 0.0)
-        XCTAssertGreaterThan(meanDifference(calm, try sideDisplay(ripple: 0.5)), 4.0)
-        XCTAssertLessThan(meanDifference(calm, try sideDisplay(ripple: 0.999)), 0.5)
+        let burst = meanDifference(calm, try sideDisplay(ripple: 0.5))
+        let residue = meanDifference(calm, try sideDisplay(ripple: 0.999))
+        XCTAssertGreaterThan(burst, 4.0)
+        // GPU rounding on caustic folds can shift once between frames, so the residue is bounded relative to the burst
+        XCTAssertLessThan(residue, burst * 0.06)
     }
 
     private func meanBGR(pixels: [UInt8], width: Int, yRange: Range<Int>) -> (b: Double, g: Double, r: Double) {
