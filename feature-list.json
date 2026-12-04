@@ -22,8 +22,8 @@
             "CascadeTimeline fills screens sequentially with smooth overlap within ~2.5s and drains in reverse order within ~1.5s"
           ],
           "risk": "low",
-          "status": "failing",
-          "evidence": null
+          "status": "passing",
+          "evidence": "harness/evaluations/P1-20261204-002220.md; fix commit e955762; .harness/runs/p1-verify/swift-test.log"
         },
         {
           "id": "P1.2",
@@ -34,8 +34,8 @@
             "Windows stay within safe tilt/displacement bounds and settle back to zero offset and rotation as water drains"
           ],
           "risk": "medium",
-          "status": "failing",
-          "evidence": null
+          "status": "passing",
+          "evidence": "harness/evaluations/P1-20261204-002220.md; fix commit e955762; .harness/runs/p1-verify/swift-test.log"
         },
         {
           "id": "P1.3",
@@ -46,8 +46,8 @@
             "Rendered output demonstrates desktop refraction distortion, depth water tinting, surface highlights, and transformed floating window compositing"
           ],
           "risk": "high",
-          "status": "failing",
-          "evidence": null
+          "status": "passing",
+          "evidence": "harness/evaluations/P1-20261204-002220.md; fix commit e955762; .harness/runs/p1-metal-verify/water-fill-0.5.png"
         }
       ]
     },
