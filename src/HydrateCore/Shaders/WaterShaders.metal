@@ -12,7 +12,8 @@ struct WaterUniforms {
     float rippleProgress;
     float4 shallowTint;
     float4 deepTint;
-    float4 rippleParams; // xy = normalized origin (0.5, 0.5), z = strength, w = unused
+    float4 rippleParams; // xy = originUV in screen UV (may lie outside 0..1 on linked screens), z = strength, w = startRadius
+    float4 rippleScale;  // xy = screenSizePts / globalMaxRadiusPts, z = primaryHeightPts / globalMaxRadiusPts, w = 0
 };
 
 struct WindowQuadUniforms {
@@ -239,45 +240,55 @@ fragment float4 waterFragment(
     float foamNoise = 0.5 + 0.5 * sin(uv.x * 95.0 + u.time * 6.5 + normal.x * 5.0);
     float foamBand = exp(-depth * 32.0) * (0.35 + 0.65 * foamNoise) * (0.45 + 0.55 * clamp(u.turbulence, 0.0, 1.2));
 
-    // Pronounced 3D triple-ring confirmation shockwave ripple emanating from center camera circle
+    // Unified global multi-screen 3D triple-ring confirmation ripple emanating from the primary camera circle
     float2 rippleDeltaOffset = float2(0.0);
     float rippleHighlight = 0.0;
     float rippleTrough = 0.0;
     float rippleGlow = 0.0;
     if (u.rippleProgress > 0.001 && u.rippleProgress < 1.0) {
         float rp = clamp(u.rippleProgress, 0.0, 1.0);
-        float easedP = 1.0 - pow(1.0 - rp, 2.0);
+        float eased1 = 1.0 - pow(1.0 - rp, 1.75);
+        float eased2 = 1.0 - pow(1.0 - clamp((rp - 0.09) / 0.91, 0.0, 1.0), 1.85);
+        float eased3 = 1.0 - pow(1.0 - clamp((rp - 0.19) / 0.81, 0.0, 1.0), 1.95);
+
         float2 origin = u.rippleParams.xy;
         float2 diff = uv - origin;
-        float2 metricDiff = float2(diff.x * u.aspectRatio, diff.y);
+        float2 globalScale = max(u.rippleScale.xy, float2(0.05));
+        float2 metricDiff = diff * globalScale;
         float dist = length(metricDiff);
-        float2 radialDir = dist > 0.0001 ? (metricDiff / dist) : float2(0.0, 1.0);
+        float2 radialDir = dist > 0.0001 ? (metricDiff / dist) : float2(0.0, -1.0);
 
-        float maxRadius = length(float2(u.aspectRatio * 0.56, 0.56)) + 0.30;
-        float r1 = mix(0.15, maxRadius, easedP);
-        float r2 = mix(0.12, maxRadius * 0.78, easedP);
-        float r3 = mix(0.10, maxRadius * 0.56, easedP);
+        // Band thickness stays physically consistent in points across all displays
+        float unitH = max(u.rippleScale.z, 0.15);
+        float startR = max(u.rippleParams.w, 0.05);
+        float maxRadius = 1.12;
+        float r1 = mix(startR, maxRadius, eased1);
+        float r2 = mix(startR * 0.92, maxRadius * 0.92, eased2);
+        float r3 = mix(startR * 0.85, maxRadius * 0.78, eased3);
 
+        float w1 = 0.068 * unitH;
         float d1 = dist - r1;
-        float env1 = exp(-(d1 * d1) / (2.0 * 0.070 * 0.070));
-        float wave1 = sin(d1 * 38.0) * env1;
-        float crest1 = smoothstep(0.15, 0.95, cos(d1 * 22.0)) * env1;
-        float trough1 = smoothstep(0.15, 0.95, -cos(d1 * 22.0 + 0.9)) * env1;
+        float env1 = exp(-(d1 * d1) / (2.0 * w1 * w1));
+        float wave1 = sin(d1 * (40.0 / unitH)) * env1;
+        float crest1 = exp(-pow((d1 - 0.014 * unitH) / (0.024 * unitH), 2.0));
+        float trough1 = exp(-pow((d1 + 0.030 * unitH) / (0.032 * unitH), 2.0));
 
+        float w2 = 0.056 * unitH;
         float d2 = dist - r2;
-        float env2 = exp(-(d2 * d2) / (2.0 * 0.058 * 0.058));
-        float wave2 = sin(d2 * 46.0 + 0.8) * env2 * 0.80;
-        float crest2 = smoothstep(0.20, 0.95, cos(d2 * 26.0)) * env2 * 0.78;
-        float trough2 = smoothstep(0.20, 0.95, -cos(d2 * 26.0 + 0.9)) * env2 * 0.70;
+        float env2 = (rp > 0.09 ? 1.0 : 0.0) * exp(-(d2 * d2) / (2.0 * w2 * w2));
+        float wave2 = sin(d2 * (50.0 / unitH)) * env2 * 0.80;
+        float crest2 = (rp > 0.09 ? 1.0 : 0.0) * exp(-pow((d2 - 0.011 * unitH) / (0.020 * unitH), 2.0)) * 0.74;
+        float trough2 = (rp > 0.09 ? 1.0 : 0.0) * exp(-pow((d2 + 0.023 * unitH) / (0.026 * unitH), 2.0)) * 0.65;
 
+        float w3 = 0.048 * unitH;
         float d3 = dist - r3;
-        float env3 = exp(-(d3 * d3) / (2.0 * 0.048 * 0.048));
-        float wave3 = sin(d3 * 56.0 + 1.5) * env3 * 0.58;
-        float crest3 = smoothstep(0.25, 0.95, cos(d3 * 30.0)) * env3 * 0.55;
+        float env3 = (rp > 0.19 ? 1.0 : 0.0) * exp(-(d3 * d3) / (2.0 * w3 * w3));
+        float wave3 = sin(d3 * (58.0 / unitH)) * env3 * 0.56;
+        float crest3 = (rp > 0.19 ? 1.0 : 0.0) * exp(-pow((d3 - 0.008 * unitH) / (0.018 * unitH), 2.0)) * 0.50;
 
-        float fade = (1.0 - smoothstep(0.68, 1.0, rp)) * smoothstep(0.0, 0.05, rp) * u.rippleParams.z;
+        float fade = (1.0 - smoothstep(0.75, 1.0, rp)) * smoothstep(0.0, 0.04, rp) * u.rippleParams.z;
         float combinedWave = (wave1 + wave2 + wave3) * fade;
-        rippleDeltaOffset = float2(radialDir.x / max(u.aspectRatio, 0.1), radialDir.y) * combinedWave * 0.135;
+        rippleDeltaOffset = (radialDir / globalScale) * combinedWave * (0.135 * unitH);
         rippleHighlight = clamp((crest1 + crest2 + crest3) * fade, 0.0, 1.0);
         rippleTrough = clamp((trough1 + trough2) * fade, 0.0, 1.0);
         rippleGlow = clamp((env1 * 0.95 + env2 * 0.70 + env3 * 0.45) * fade, 0.0, 1.0);

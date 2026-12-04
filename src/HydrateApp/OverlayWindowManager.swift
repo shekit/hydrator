@@ -17,6 +17,9 @@ final class DisplayOverlaySlot: NSObject, MTKViewDelegate {
     var currentTurbulence: Float = 0.25
     var currentTime: Float = 0
     var currentRippleProgress: Float = 0
+    var currentRippleOriginUV: SIMD2<Float> = SIMD2<Float>(0.5, 0.5)
+    var currentRippleStartRadius: Float = 0.14
+    var currentRippleScale: SIMD4<Float> = SIMD4<Float>(1.0, 1.0, 1.0, 0.0)
     var refractionEnabled: Bool = true
     var floatingWindowsEnabled: Bool = true
 
@@ -106,8 +109,10 @@ final class DisplayOverlaySlot: NSObject, MTKViewDelegate {
             hasBackdrop: hasBackdrop,
             overlayOpacity: 1.0,
             rippleProgress: currentRippleProgress,
-            rippleOrigin: SIMD2<Float>(0.5, 0.5),
-            rippleStrength: 1.15
+            rippleOrigin: currentRippleOriginUV,
+            rippleStrength: 1.2,
+            rippleStartRadius: currentRippleStartRadius,
+            rippleScale: currentRippleScale
         )
 
         renderer.encode(
@@ -210,15 +215,52 @@ final class OverlayWindowManager {
     ) {
         guard isVisible else { return }
         let stateByID = Dictionary(uniqueKeysWithValues: states.map { ($0.displayID, $0) })
-        let primaryID = NSScreen.screens.first.flatMap { Self.displayID(for: $0) }
+        let screens = NSScreen.screens
+        let primaryFrame = screens.first?.frame ?? CGRect(x: 0, y: 0, width: 1512, height: 982)
+        // Global origin of the centered camera circle on the primary display (AppKit bottom-up coords)
+        let globalOrigin = CGPoint(x: primaryFrame.midX, y: primaryFrame.midY)
+
+        // Farthest corner distance across ALL connected displays so one unbroken ripple sweeps across every monitor
+        var globalMaxRadius: CGFloat = 1.0
+        for screen in screens {
+            let f = screen.frame
+            let corners = [
+                CGPoint(x: f.minX, y: f.minY),
+                CGPoint(x: f.maxX, y: f.minY),
+                CGPoint(x: f.minX, y: f.maxY),
+                CGPoint(x: f.maxX, y: f.maxY)
+            ]
+            for c in corners {
+                globalMaxRadius = max(globalMaxRadius, hypot(c.x - globalOrigin.x, c.y - globalOrigin.y))
+            }
+        }
+        globalMaxRadius += 160.0
+
+        let cameraEdgeRadiusPts: CGFloat = 168.0
+        let startNormRadius = Float(cameraEdgeRadiusPts / globalMaxRadius)
+        let unitH = Float(primaryFrame.height / globalMaxRadius)
+
         for (id, slot) in slots {
             let state = stateByID[id]
             let fill = Float(state?.fillLevel ?? 0.0)
             let speed = Float(abs(state?.velocity ?? 0.0))
+            let f = slot.window.frame
+            let originU = Float((globalOrigin.x - f.minX) / max(f.width, 1.0))
+            let originBottomUpV = Float((globalOrigin.y - f.minY) / max(f.height, 1.0))
+            let originUV = SIMD2<Float>(originU, 1.0 - originBottomUpV)
+
             slot.currentFillLevel = fill
             slot.currentTurbulence = min(0.25 + speed * 0.85, 1.35)
             slot.currentTime = elapsedTime
-            slot.currentRippleProgress = (id == primaryID) ? rippleProgress : max(0.0, (rippleProgress - 0.18) / 0.82)
+            slot.currentRippleProgress = rippleProgress
+            slot.currentRippleOriginUV = originUV
+            slot.currentRippleStartRadius = startNormRadius
+            slot.currentRippleScale = SIMD4<Float>(
+                Float(f.width / globalMaxRadius),
+                Float(f.height / globalMaxRadius),
+                unitH,
+                0.0
+            )
             slot.refractionEnabled = refractionEnabled
             slot.floatingWindowsEnabled = floatingWindowsEnabled
             slot.liveBackdropTexture = liveBackdropProvider(id)

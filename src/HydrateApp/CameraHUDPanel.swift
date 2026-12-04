@@ -200,23 +200,23 @@ struct CenterCameraHUDView: View {
     var body: some View {
         ZStack {
             // Full-screen unclipped bubble & ring explosion layer
-            ConfirmationBubbleBurst(progress: model.confirmProgress, baseRadius: 140)
+            ConfirmationBubbleBurst(progress: model.confirmProgress, baseRadius: 168)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-            // Centered camera circle + minimal cue below
-            VStack(spacing: 18) {
+            // Centered camera circle (+20%: 308pt circle, 334pt ring) + minimal cue below
+            VStack(spacing: 20) {
                 ZStack {
                     if model.errorMessage == nil {
                         CameraPreviewRepresentable(session: session)
-                            .frame(width: 256, height: 256)
+                            .frame(width: 308, height: 308)
                             .clipShape(Circle())
                     } else {
                         Circle()
                             .fill(Color.black.opacity(0.45))
-                            .frame(width: 256, height: 256)
+                            .frame(width: 308, height: 308)
                             .overlay(
                                 Image(systemName: "video.slash.fill")
-                                    .font(.system(size: 48))
+                                    .font(.system(size: 56))
                                     .foregroundStyle(.white.opacity(0.85))
                             )
                     }
@@ -224,10 +224,10 @@ struct CenterCameraHUDView: View {
                     if model.isConfirmed {
                         Circle()
                             .fill(Color(red: 0.12, green: 0.78, blue: 0.42).opacity(0.32))
-                            .frame(width: 256, height: 256)
+                            .frame(width: 308, height: 308)
                             .overlay(
                                 Image(systemName: "checkmark")
-                                    .font(.system(size: 72, weight: .bold))
+                                    .font(.system(size: 86, weight: .bold))
                                     .foregroundStyle(.white)
                                     .shadow(color: Color.black.opacity(0.35), radius: 10)
                             )
@@ -235,17 +235,17 @@ struct CenterCameraHUDView: View {
                     }
 
                     Circle()
-                        .stroke(Color.white.opacity(0.24), lineWidth: 11)
-                        .frame(width: 278, height: 278)
+                        .stroke(Color.white.opacity(0.24), lineWidth: 12.5)
+                        .frame(width: 334, height: 334)
 
                     Circle()
                         .trim(from: 0, to: CGFloat(min(max(progress, 0.0), 1.0)))
-                        .stroke(ringColor, style: StrokeStyle(lineWidth: 11.5, lineCap: .round))
+                        .stroke(ringColor, style: StrokeStyle(lineWidth: 13.0, lineCap: .round))
                         .rotationEffect(.degrees(-90))
-                        .frame(width: 278, height: 278)
+                        .frame(width: 334, height: 334)
                         .animation(.easeOut(duration: 0.12), value: progress)
                 }
-                .shadow(color: haloColor, radius: model.isConfirmed ? 44 : 24)
+                .shadow(color: haloColor, radius: model.isConfirmed ? 48 : 28)
                 .scaleEffect(model.isConfirmed ? 1.05 : 1.0)
                 .animation(.spring(response: 0.28, dampingFraction: 0.62), value: model.isConfirmed)
 
@@ -259,29 +259,29 @@ struct CenterCameraHUDView: View {
                             .padding(.vertical, 6)
                             .background(Color.black.opacity(0.55), in: Capsule())
                     } else if model.isConfirmed {
-                        Color.clear.frame(height: 54)
+                        Color.clear.frame(height: 60)
                     } else if isSipping {
                         Text("\(Int((progress * 100).rounded()))%")
-                            .font(.system(size: 48, weight: .light, design: .rounded))
+                            .font(.system(size: 54, weight: .light, design: .rounded))
                             .monospacedDigit()
                             .foregroundStyle(.white)
                             .shadow(color: Color.black.opacity(0.45), radius: 10, y: 2)
                     } else if let snap = model.snapshot, !snap.faceDetected && snap.absentSeconds >= 5.0 {
                         let left = max(0, Int((60.0 - snap.absentSeconds).rounded(.up)))
                         Text("\(left)s")
-                            .font(.system(size: 22, weight: .light, design: .monospaced))
+                            .font(.system(size: 24, weight: .light, design: .monospaced))
                             .foregroundStyle(.white.opacity(0.75))
                             .shadow(color: Color.black.opacity(0.4), radius: 6)
                     } else {
                         Image(systemName: "cup.and.saucer.fill")
-                            .font(.system(size: 36, weight: .light))
+                            .font(.system(size: 42, weight: .light))
                             .foregroundStyle(.white.opacity(0.92))
                             .shadow(color: Color.black.opacity(0.4), radius: 10, y: 2)
                     }
                 }
-                .frame(height: 56)
+                .frame(height: 62)
             }
-            .offset(y: 24)
+            .offset(y: 30)
             .opacity(circleFadeOpacity)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

@@ -18,6 +18,7 @@ public struct WaterUniforms {
     public var shallowTint: SIMD4<Float>
     public var deepTint: SIMD4<Float>
     public var rippleParams: SIMD4<Float>
+    public var rippleScale: SIMD4<Float>
 
     public init(
         time: Float,
@@ -30,6 +31,8 @@ public struct WaterUniforms {
         rippleProgress: Float = 0.0,
         rippleOrigin: SIMD2<Float> = SIMD2<Float>(0.5, 0.5),
         rippleStrength: Float = 1.0,
+        rippleStartRadius: Float? = nil,
+        rippleScale: SIMD4<Float>? = nil,
         shallowTint: SIMD4<Float> = SIMD4<Float>(0.10, 0.62, 0.80, 1.0),
         deepTint: SIMD4<Float> = SIMD4<Float>(0.03, 0.24, 0.44, 1.0)
     ) {
@@ -43,7 +46,10 @@ public struct WaterUniforms {
         self.rippleProgress = rippleProgress
         self.shallowTint = shallowTint
         self.deepTint = deepTint
-        self.rippleParams = SIMD4<Float>(rippleOrigin.x, rippleOrigin.y, rippleStrength, 0)
+        let defaultMax = hypotf(aspectRatio * 0.56, 0.56) + 0.30
+        let startR = rippleStartRadius ?? (0.17 / defaultMax)
+        self.rippleParams = SIMD4<Float>(rippleOrigin.x, rippleOrigin.y, rippleStrength, startR)
+        self.rippleScale = rippleScale ?? SIMD4<Float>(aspectRatio / defaultMax, 1.0 / defaultMax, 1.0 / defaultMax, 0)
     }
 }
 
