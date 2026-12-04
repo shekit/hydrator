@@ -249,4 +249,39 @@ final class AppCoreLifecycleTests: XCTestCase {
         XCTAssertEqual(controller.state, .idle)
         XCTAssertEqual(controller.secondsUntilNextReminder, 120.0, accuracy: 1e-6)
     }
+
+    func testActiveHoursGatingDaytimeOvernightAndDisabled() throws {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(secondsFromGMT: 0)!
+        func makeTime(_ h: Int, _ m: Int) -> Date {
+            cal.date(from: DateComponents(year: 2026, month: 12, day: 3, hour: h, minute: m))!
+        }
+
+        let daytime = HydrationSettings(activeHoursEnabled: true, activeStartMinutes: 9 * 60, activeEndMinutes: 22 * 60)
+        XCTAssertTrue(daytime.isWithinActiveHours(at: makeTime(9, 0), calendar: cal))
+        XCTAssertTrue(daytime.isWithinActiveHours(at: makeTime(15, 30), calendar: cal))
+        XCTAssertFalse(daytime.isWithinActiveHours(at: makeTime(22, 0), calendar: cal))
+        XCTAssertFalse(daytime.isWithinActiveHours(at: makeTime(23, 15), calendar: cal))
+        XCTAssertFalse(daytime.isWithinActiveHours(at: makeTime(8, 59), calendar: cal))
+
+        let overnight = HydrationSettings(activeHoursEnabled: true, activeStartMinutes: 21 * 60, activeEndMinutes: 3 * 60)
+        XCTAssertTrue(overnight.isWithinActiveHours(at: makeTime(23, 30), calendar: cal))
+        XCTAssertTrue(overnight.isWithinActiveHours(at: makeTime(2, 0), calendar: cal))
+        XCTAssertFalse(overnight.isWithinActiveHours(at: makeTime(12, 0), calendar: cal))
+
+        let disabled = HydrationSettings(activeHoursEnabled: false, activeStartMinutes: 9 * 60, activeEndMinutes: 17 * 60)
+        XCTAssertTrue(disabled.isWithinActiveHours(at: makeTime(23, 45), calendar: cal))
+
+        // Controller must NOT count down or auto-trigger outside active hours
+        let store = makeIsolatedStore(name: "active-hours-controller")
+        try store.save(HydrationSettings(intervalMinutes: 1, activeHoursEnabled: true, activeStartMinutes: 9 * 60, activeEndMinutes: 17 * 60))
+        let controller = HydrationSessionController(
+            displays: [DisplayDescriptor(id: 1, frame: CGRect(x: 0, y: 0, width: 1512, height: 982), isPrimary: true)],
+            settingsStore: store
+        )
+        let localLateNight = Calendar.current.date(bySettingHour: 23, minute: 30, second: 0, of: Date())!
+        _ = controller.tick(dt: 65.0, now: localLateNight)
+        XCTAssertEqual(controller.state, .idle)
+        XCTAssertEqual(controller.secondsUntilNextReminder, 60.0, accuracy: 1e-6)
+    }
 }

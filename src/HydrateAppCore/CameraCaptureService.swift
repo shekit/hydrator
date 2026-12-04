@@ -15,7 +15,7 @@ public final class CameraCaptureService: NSObject, CameraControlling, AVCaptureV
     private enum CaptureMode {
         case idle
         case warmingUp
-        case presenceCheck(deadline: Double, completion: (Bool) -> Void)
+        case presenceCheck(startedAt: Double, deadline: Double, consecutiveHits: Int, completion: (Bool) -> Void)
         case drinkDetection
     }
 
@@ -105,17 +105,19 @@ public final class CameraCaptureService: NSObject, CameraControlling, AVCaptureV
         }
     }
 
-    /// Brief silent webcam check before flooding: returns `true` as soon as a face is seen
-    /// within `timeoutSeconds`, or `false` if nobody is at the screen (immediately stopping the camera).
-    public func checkPresence(timeoutSeconds: Double = 1.8, completion: @escaping (Bool) -> Void) {
-        guard Self.permissionState() == .authorized else {
-            DispatchQueue.main.async { completion(true) }
+    /// Brief silent webcam check before flooding: requires 3 confirmed close-up face frames
+    /// (confidence >= 0.75, size >= 8%x10%) within `timeoutSeconds` after sensor auto-exposure settles.
+    /// Fails closed (`false`) if screen is locked, camera is unavailable, or no face is confirmed.
+    public func checkPresence(timeoutSeconds: Double = 2.4, completion: @escaping (Bool) -> Void) {
+        if Self.isScreenLocked() || Self.permissionState() != .authorized {
+            DispatchQueue.main.async { completion(false) }
             return
         }
 
-        let deadline = ProcessInfo.processInfo.systemUptime + max(timeoutSeconds, 0.5)
+        let startedAt = ProcessInfo.processInfo.systemUptime
+        let deadline = startedAt + max(timeoutSeconds, 0.8)
         stateLock.lock()
-        mode = .presenceCheck(deadline: deadline, completion: completion)
+        mode = .presenceCheck(startedAt: startedAt, deadline: deadline, consecutiveHits: 0, completion: completion)
         isRunning = true
         isProcessingFrame = false
         lastProcessedTime = 0
@@ -125,7 +127,7 @@ public final class CameraCaptureService: NSObject, CameraControlling, AVCaptureV
             guard let self else { return }
             if !self.isConfigured {
                 guard self.configureSession() else {
-                    self.finishPresenceCheck(found: true)
+                    self.finishPresenceCheck(found: false)
                     return
                 }
                 self.isConfigured = true
@@ -138,6 +140,11 @@ public final class CameraCaptureService: NSObject, CameraControlling, AVCaptureV
         DispatchQueue.main.asyncAfter(deadline: .now() + timeoutSeconds + 0.15) { [weak self] in
             self?.finishPresenceCheck(found: false)
         }
+    }
+
+    private static func isScreenLocked() -> Bool {
+        guard let dict = CGSessionCopyCurrentDictionary() as? [String: Any] else { return false }
+        return (dict["CGSSessionScreenIsLocked"] as? Bool) ?? false
     }
 
     public func startDetection(
@@ -205,7 +212,7 @@ public final class CameraCaptureService: NSObject, CameraControlling, AVCaptureV
     private func finishPresenceCheck(found: Bool) {
         var callback: ((Bool) -> Void)?
         stateLock.lock()
-        if case .presenceCheck(_, let completion) = mode {
+        if case .presenceCheck(_, _, _, let completion) = mode {
             callback = completion
             mode = found ? .warmingUp : .idle
             isRunning = found
@@ -316,11 +323,35 @@ public final class CameraCaptureService: NSObject, CameraControlling, AVCaptureV
         case .idle, .warmingUp:
             return
 
-        case .presenceCheck(let deadline, _):
-            let faceReq = VNDetectFaceRectanglesRequest()
+        case .presenceCheck(let startedAt, let deadline, _, _):
+            // Skip first 0.3s while camera auto-exposure warms up from dark frame
+            if (now - startedAt) < 0.30 {
+                return
+            }
+            let faceReq = VNDetectFaceLandmarksRequest()
             let reqHandler = VNImageRequestHandler(cvPixelBuffer: pixelBuffer, orientation: .upMirrored, options: [:])
             try? reqHandler.perform([faceReq])
-            if let faces = faceReq.results, !faces.isEmpty {
+
+            let hasRealSeatedFace = (faceReq.results ?? []).contains { face in
+                face.confidence >= 0.75
+                    && face.boundingBox.width >= 0.08
+                    && face.boundingBox.height >= 0.10
+                    && (face.landmarks?.leftEye != nil || face.landmarks?.rightEye != nil || face.landmarks?.nose != nil)
+            }
+
+            var reachedRequiredHits = false
+            stateLock.lock()
+            if case .presenceCheck(let s, let d, let hits, let comp) = mode {
+                let nextHits = hasRealSeatedFace ? (hits + 1) : 0
+                if nextHits >= 3 {
+                    reachedRequiredHits = true
+                } else {
+                    mode = .presenceCheck(startedAt: s, deadline: d, consecutiveHits: nextHits, completion: comp)
+                }
+            }
+            stateLock.unlock()
+
+            if reachedRequiredHits {
                 finishPresenceCheck(found: true)
             } else if now >= deadline {
                 finishPresenceCheck(found: false)

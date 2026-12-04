@@ -84,6 +84,17 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
                     self?.sessionController.updateSettings { $0.soundEnabled = val }
                     if !val { self?.soundService.stop() }
                 },
+                onToggleActiveHours: { [weak self] val in
+                    self?.sessionController.updateSettings { $0.activeHoursEnabled = val }
+                    self?.updateStatusTitle()
+                },
+                onChangeActiveHours: { [weak self] startMins, endMins in
+                    self?.sessionController.updateSettings {
+                        $0.activeStartMinutes = startMins
+                        $0.activeEndMinutes = endMins
+                    }
+                    self?.updateStatusTitle()
+                },
                 onRequestScreenPermission: { [weak self] in
                     ScreenCaptureService.requestScreenRecordingPermission()
                     self?.openPrivacyPane("Privacy_ScreenCapture")
@@ -256,12 +267,13 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
         idleTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
             guard let self else { return }
             if self.sessionController.state == .idle && !self.isCheckingPresence && !self.isCapturingBackdrop {
-                if !self.sessionController.settings.timerPaused {
+                let now = Date()
+                if !self.sessionController.settings.timerPaused && self.sessionController.settings.isWithinActiveHours(at: now) {
                     let next = self.sessionController.secondsUntilNextReminder - 1.0
                     if next <= 0 {
                         self.checkPresenceAndTrigger()
                     } else {
-                        _ = self.sessionController.tick(dt: 1.0)
+                        _ = self.sessionController.tick(dt: 1.0, now: now)
                     }
                 }
                 self.menuModel.secondsRemaining = self.sessionController.secondsUntilNextReminder
@@ -272,12 +284,13 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
 
     private func checkPresenceAndTrigger() {
         guard sessionController.state == .idle, !isCheckingPresence, !isCapturingBackdrop else { return }
+        guard sessionController.settings.isWithinActiveHours() else { return }
         isCheckingPresence = true
-        cameraService.checkPresence(timeoutSeconds: 1.8) { [weak self] present in
+        cameraService.checkPresence(timeoutSeconds: 2.4) { [weak self] present in
             guard let self else { return }
             self.isCheckingPresence = false
             guard self.sessionController.state == .idle else { return }
-            if present {
+            if present && self.sessionController.settings.isWithinActiveHours() {
                 self.startHydrationFlow()
             } else {
                 self.sessionController.deferForAbsence()
@@ -371,6 +384,8 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
             button.title = " ⏸"
         } else if sessionController.state != .idle {
             button.title = " 💧"
+        } else if !sessionController.settings.isWithinActiveHours() {
+            button.title = " 🌙"
         } else {
             let mins = max(1, Int(ceil(sessionController.secondsUntilNextReminder / 60.0)))
             button.title = " \(mins)m"

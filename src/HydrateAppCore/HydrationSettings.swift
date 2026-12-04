@@ -17,6 +17,9 @@ public struct HydrationSettings: Codable, Equatable, Sendable {
     public var fastCascade: Bool
     public var launchAtLogin: Bool
     public var soundEnabled: Bool
+    public var activeHoursEnabled: Bool
+    public var activeStartMinutes: Int
+    public var activeEndMinutes: Int
     public var drinkDurationSeconds: Double
     public var timerPaused: Bool
     public var drinksCompletedToday: Int
@@ -30,6 +33,9 @@ public struct HydrationSettings: Codable, Equatable, Sendable {
         fastCascade: Bool = true,
         launchAtLogin: Bool = true,
         soundEnabled: Bool = true,
+        activeHoursEnabled: Bool = true,
+        activeStartMinutes: Int = 9 * 60,
+        activeEndMinutes: Int = 22 * 60,
         drinkDurationSeconds: Double = 1.2,
         timerPaused: Bool = false,
         drinksCompletedToday: Int = 0,
@@ -42,6 +48,9 @@ public struct HydrationSettings: Codable, Equatable, Sendable {
         self.fastCascade = fastCascade
         self.launchAtLogin = launchAtLogin
         self.soundEnabled = soundEnabled
+        self.activeHoursEnabled = activeHoursEnabled
+        self.activeStartMinutes = ((activeStartMinutes % 1440) + 1440) % 1440
+        self.activeEndMinutes = ((activeEndMinutes % 1440) + 1440) % 1440
         self.drinkDurationSeconds = min(max(drinkDurationSeconds, 0.8), 4.0)
         self.timerPaused = timerPaused
         self.drinksCompletedToday = max(0, drinksCompletedToday)
@@ -51,6 +60,7 @@ public struct HydrationSettings: Codable, Equatable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case intervalMinutes, floatingWindowsEnabled, refractionEnabled, fastCascade, launchAtLogin, soundEnabled
+        case activeHoursEnabled, activeStartMinutes, activeEndMinutes
         case drinkDurationSeconds, timerPaused, drinksCompletedToday, lastDrinkDayKey, drinkLog
     }
 
@@ -62,11 +72,29 @@ public struct HydrationSettings: Codable, Equatable, Sendable {
         fastCascade = try c.decodeIfPresent(Bool.self, forKey: .fastCascade) ?? true
         launchAtLogin = try c.decodeIfPresent(Bool.self, forKey: .launchAtLogin) ?? true
         soundEnabled = try c.decodeIfPresent(Bool.self, forKey: .soundEnabled) ?? true
+        activeHoursEnabled = try c.decodeIfPresent(Bool.self, forKey: .activeHoursEnabled) ?? true
+        let rawStart = try c.decodeIfPresent(Int.self, forKey: .activeStartMinutes) ?? (9 * 60)
+        let rawEnd = try c.decodeIfPresent(Int.self, forKey: .activeEndMinutes) ?? (22 * 60)
+        activeStartMinutes = ((rawStart % 1440) + 1440) % 1440
+        activeEndMinutes = ((rawEnd % 1440) + 1440) % 1440
         drinkDurationSeconds = min(max(try c.decodeIfPresent(Double.self, forKey: .drinkDurationSeconds) ?? 1.2, 0.8), 4.0)
         timerPaused = try c.decodeIfPresent(Bool.self, forKey: .timerPaused) ?? false
         drinksCompletedToday = max(0, try c.decodeIfPresent(Int.self, forKey: .drinksCompletedToday) ?? 0)
         lastDrinkDayKey = try c.decodeIfPresent(String.self, forKey: .lastDrinkDayKey) ?? HydrationSettings.dayKey(for: Date())
         drinkLog = try c.decodeIfPresent([Date].self, forKey: .drinkLog) ?? []
+    }
+
+    public func isWithinActiveHours(at date: Date = Date(), calendar: Calendar = .current) -> Bool {
+        guard activeHoursEnabled else { return true }
+        if activeStartMinutes == activeEndMinutes { return true }
+        let comps = calendar.dateComponents([.hour, .minute], from: date)
+        let current = (comps.hour ?? 0) * 60 + (comps.minute ?? 0)
+        if activeStartMinutes < activeEndMinutes {
+            return current >= activeStartMinutes && current < activeEndMinutes
+        } else {
+            // Supports overnight schedules (e.g. 21:00 -> 03:00)
+            return current >= activeStartMinutes || current < activeEndMinutes
+        }
     }
 
     public mutating func recordDrink(at date: Date = Date()) {

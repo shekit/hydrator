@@ -10,6 +10,8 @@ struct SettingsWindowView: View {
     let onToggleFastCascade: (Bool) -> Void
     let onToggleLaunchAtLogin: (Bool) -> Void
     let onToggleSound: (Bool) -> Void
+    let onToggleActiveHours: (Bool) -> Void
+    let onChangeActiveHours: (Int, Int) -> Void
     let onRequestScreenPermission: () -> Void
     let onRequestCameraPermission: () -> Void
     let onRelaunchApp: () -> Void
@@ -43,7 +45,19 @@ struct SettingsWindowView: View {
                     Label("Water Log", systemImage: "drop.fill")
                 }
         }
-        .frame(width: 440, height: 430)
+        .frame(width: 440, height: 485)
+    }
+
+    private func dateFromMinutes(_ minutes: Int) -> Date {
+        let cal = Calendar.current
+        let h = (minutes / 60) % 24
+        let m = minutes % 60
+        return cal.date(bySettingHour: h, minute: m, second: 0, of: Date()) ?? Date()
+    }
+
+    private func minutesFromDate(_ date: Date) -> Int {
+        let comps = Calendar.current.dateComponents([.hour, .minute], from: date)
+        return (comps.hour ?? 0) * 60 + (comps.minute ?? 0)
     }
 
     private var settingsTab: some View {
@@ -61,6 +75,30 @@ struct SettingsWindowView: View {
                             .tint(model.settings.intervalMinutes == mins ? .cyan : .secondary)
                             .controlSize(.small)
                         }
+                    }
+                }
+                Toggle("Active Hours Only", isOn: Binding(
+                    get: { model.settings.activeHoursEnabled },
+                    set: { onToggleActiveHours($0) }
+                ))
+                if model.settings.activeHoursEnabled {
+                    HStack(spacing: 12) {
+                        DatePicker(
+                            "From",
+                            selection: Binding(
+                                get: { dateFromMinutes(model.settings.activeStartMinutes) },
+                                set: { onChangeActiveHours(minutesFromDate($0), model.settings.activeEndMinutes) }
+                            ),
+                            displayedComponents: .hourAndMinute
+                        )
+                        DatePicker(
+                            "To",
+                            selection: Binding(
+                                get: { dateFromMinutes(model.settings.activeEndMinutes) },
+                                set: { onChangeActiveHours(model.settings.activeStartMinutes, minutesFromDate($0)) }
+                            ),
+                            displayedComponents: .hourAndMinute
+                        )
                     }
                 }
                 Toggle("Launch on Startup", isOn: Binding(
@@ -245,7 +283,7 @@ final class SettingsWindowController {
         if window == nil {
             let hosting = NSHostingController(rootView: makeView())
             let win = NSWindow(
-                contentRect: NSRect(x: 0, y: 0, width: 440, height: 430),
+                contentRect: NSRect(x: 0, y: 0, width: 440, height: 485),
                 styleMask: [.titled, .closable, .miniaturizable],
                 backing: .buffered,
                 defer: false

@@ -137,12 +137,12 @@ public final class HydrationSessionController {
     }
 
     @discardableResult
-    public func tick(dt: Double) -> [ScreenWaterState] {
+    public func tick(dt: Double, now: Date = Date()) -> [ScreenWaterState] {
         let safeDt = max(0.0, dt)
 
         switch state {
         case .idle:
-            if !settings.timerPaused {
+            if !settings.timerPaused && settings.isWithinActiveHours(at: now) {
                 secondsUntilNextReminder = max(0.0, secondsUntilNextReminder - safeDt)
                 if secondsUntilNextReminder <= 0.0 {
                     triggerReminder(demoMode: false)

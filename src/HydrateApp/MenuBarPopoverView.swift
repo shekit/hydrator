@@ -33,6 +33,12 @@ struct MenuBarPopoverView: View {
     let onOpenSettings: () -> Void
     let onQuit: () -> Void
 
+    private var countdownSubtitle: String {
+        if model.settings.timerPaused { return "Timer Paused" }
+        if !model.settings.isWithinActiveHours() { return "Outside active hours" }
+        return "Next reminder"
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
@@ -50,7 +56,7 @@ struct MenuBarPopoverView: View {
 
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(model.settings.timerPaused ? "Timer Paused" : "Next reminder")
+                    Text(countdownSubtitle)
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                     Text(model.formattedCountdown)
