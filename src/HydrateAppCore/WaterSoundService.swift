@@ -27,7 +27,7 @@ public enum WaterSoundCue: Hashable, Sendable {
         switch self {
         case .fill(let seconds): return WaterSoundMixer.fill(duration: seconds, bank: bank, using: &rng).wavData()
         case .ambience: return WaterSoundMixer.ambience(bank: bank, using: &rng).wavData()
-        case .burst: return WaterSoundMixer.burst(bank: bank, using: &rng).wavData()
+        case .burst: return WaterSoundMixer.burst(using: &rng).wavData()
         case .drain(let seconds): return WaterSoundMixer.drain(duration: seconds, bank: bank, using: &rng).wavData()
         }
     }
@@ -54,10 +54,8 @@ public extension WaterSoundBank {
         }
         return WaterSoundBank(
             rush: try clips("rush", 3),
-            boom: try clips("boom", 3),
-            splash: try clips("splash", 4),
             bubbles: try clips("bubbles", 4),
-            drain: try clips("drain", 2),
+            recede: try clips("recede", 3),
             underwater: try clips("underwater", 2),
             slosh: try clips("slosh", 2)
         )

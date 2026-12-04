@@ -1,5 +1,12 @@
 # HydrateMac — Project Progress
 
+## 2026-12-03 — Sound Feedback Round (branch `water-quality-sound`)
+- Listener feedback: keep the generated explosion and the recorded underwater sound; the recorded drain sounded like a toilet flush; the rise is probably fine.
+- Explosion restored from `8bd14be` (`WaterBurstSynth`); seed 29 renders a byte-identical file. The app varies the seed on each play. Removed the recorded boom, splash and drain clips.
+- Drain rebuilt from CC0 lake and shore waves pulling back. Across 8 takes, SoundAnalysis `toilet_flush` is 0.00–0.01 (was 0.10–0.97) and the water score is 0.63.
+- The classifier scores the preferred explosion as synthetic (0.57–0.61), so use it to find faults and let a listener decide.
+- Verified: 31/31 tests, `HYGIENE OK`, release build of `HydrateApp` in `.harness/`. `dist/` was not rebuilt.
+
 ## 2026-12-03 — Recorded Water Sounds (branch `water-quality-sound`)
 - `a9aa102`: Replaced every generated sound with CC0 recordings (21 clips, 3.5 MB, `resources/Sounds/CREDITS.md`). `scripts/prepare-sounds.sh` cuts and levels them; `WaterSoundMixer` picks clips, pitch and start point again on every play. No network use at runtime.
 - Apple SoundAnalysis water score, generated to recorded (range across runs of 8 random takes, 2 for ambience): fill 0.22 to 0.62–0.70, ambience 0.22 to 0.71–0.74, burst 0.20 to 0.45–0.49, drain 0.16 to 0.70–0.75. Synth/instrument score on the burst: 0.61 to 0.29–0.33; on the ambience: 0.16 to 0.23–0.25.

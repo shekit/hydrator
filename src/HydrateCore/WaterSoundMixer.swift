@@ -41,6 +41,13 @@ public struct StereoSound: Equatable, Sendable {
         transform { _, l, r in (l * gain, r * gain) }
     }
 
+    mutating func normalize(peak target: Float) {
+        let current = peak
+        guard current > 1e-6 else { return }
+        let gain = target / current
+        transform { _, l, r in (l * gain, r * gain) }
+    }
+
     mutating func mix(_ other: StereoSound) {
         for i in 0..<min(frameCount, other.frameCount) {
             add(i, left: other.left[i], right: other.right[i])
@@ -93,27 +100,21 @@ public struct StereoSound: Equatable, Sendable {
 
 public struct WaterSoundBank: Sendable {
     public let rush: [StereoSound]
-    public let boom: [StereoSound]
-    public let splash: [StereoSound]
     public let bubbles: [StereoSound]
-    public let drain: [StereoSound]
+    public let recede: [StereoSound]
     public let underwater: [StereoSound]
     public let slosh: [StereoSound]
 
     public init(
         rush: [StereoSound],
-        boom: [StereoSound],
-        splash: [StereoSound],
         bubbles: [StereoSound],
-        drain: [StereoSound],
+        recede: [StereoSound],
         underwater: [StereoSound],
         slosh: [StereoSound]
     ) {
         self.rush = rush
-        self.boom = boom
-        self.splash = splash
         self.bubbles = bubbles
-        self.drain = drain
+        self.recede = recede
         self.underwater = underwater
         self.slosh = slosh
     }
@@ -146,38 +147,8 @@ public enum WaterSoundMixer {
         return sound
     }
 
-    public static func burst(bank: WaterSoundBank, using rng: inout some RandomNumberGenerator) -> StereoSound {
-        let total = 3.4
-        var boom = StereoSound(duration: total)
-        addTake(of: pick(bank.boom, &rng), to: &boom, rate: 0.88...1.0, wander: 0, using: &rng) { _ in 0.60 }
-        boom.lowPass { 900.0 + 5_000.0 * exp(-6.0 * $0) }
-
-        var sound = StereoSound(duration: total)
-        let splashes = bank.splash.shuffled(using: &rng)
-        addTake(of: splashes[0], to: &sound, rate: 0.94...1.04, wander: 0, using: &rng) { _ in 1.0 }
-        addTake(
-            of: splashes[splashes.count - 1],
-            to: &sound,
-            rate: 0.86...0.94,
-            wander: 0,
-            delay: Double.random(in: 0.03...0.07, using: &rng),
-            using: &rng
-        ) { _ in 0.75 }
-        addTake(of: pick(bank.rush, &rng), to: &sound, rate: 0.92...1.0, using: &rng) { t in
-            0.85 * Float(smooth(0.0, 0.10, t) * exp(-1.5 * t))
-        }
-        sound.lowPass { 4_500.0 + 11_500.0 * exp(-1.8 * $0) }
-        sound.mix(boom)
-
-        let takes = bank.bubbles.shuffled(using: &rng)
-        let swell: (Double, Double) -> Float = { t, decay in Float(smooth(0.04, 0.26, t) * exp(-decay * t)) }
-        addTake(of: takes[0], to: &sound, rate: 0.92...1.06, using: &rng) { 0.70 * swell($0, 0.80) }
-        addTake(of: takes[takes.count - 1], to: &sound, rate: 0.80...0.92, using: &rng) { 0.50 * swell($0, 1.10) }
-
-        addReverb(to: &sound, mix: 0.07)
-        sound.fadeEdges(attack: 0.001, release: 1.0)
-        sound.level(rms: 0.140, peakLimit: 0.85)
-        return sound
+    public static func burst(using rng: inout some RandomNumberGenerator) -> StereoSound {
+        WaterBurstSynth.burst(seed: rng.next())
     }
 
     public static func drain(
@@ -188,28 +159,18 @@ public enum WaterSoundMixer {
         let tail = 0.9
         let total = duration + tail
         var sound = StereoSound(duration: total)
-        let ebb: (Double) -> Float = { t in
-            let x = min(t / duration, 1.0)
-            return Float(smooth(0.0, 0.22, x) * (1.0 - smooth(0.45, 1.0, x)))
+        addTake(of: pick(bank.recede, &rng), to: &sound, rate: 0.90...1.0, wander: 0.0, using: &rng) { t in
+            Float(1.0 - 0.70 * smooth(0.55, 1.5, t / duration))
         }
-        addTake(of: pick(bank.rush, &rng), to: &sound, rate: 0.84...0.94, using: &rng) { ebb($0) }
-        sound.lowPass { 700.0 + 8_500.0 * Double(ebb($0)) }
-
-        let gurgle = pick(bank.drain, &rng)
-        let gurgleRate = Double.random(in: 0.94...1.06, using: &rng)
-        let gurgleStart = max(0.0, gurgle.duration - total * gurgleRate)
-        addTake(
-            of: gurgle,
-            to: &sound,
-            rate: gurgleRate...gurgleRate,
-            from: gurgleStart,
-            using: &rng
-        ) { t in 0.55 * Float(smooth(0.10, 0.75, t / duration)) }
-        addTake(of: pick(bank.bubbles, &rng), to: &sound, rate: 0.85...0.98, using: &rng) { t in
-            0.30 * Float(smooth(0.0, 0.2, t / duration) * (1.0 - smooth(0.7, 1.2, t / duration)))
+        sound.lowPass { t in
+            let x = t / duration
+            return 1_500.0 + 14_000.0 * smooth(0.0, 0.30, x) * (1.0 - 0.45 * smooth(0.7, 1.6, x))
+        }
+        addTake(of: pick(bank.bubbles, &rng), to: &sound, rate: 0.92...1.0, using: &rng) { t in
+            0.15 * Float(1.0 - smooth(0.0, 0.40, t / duration))
         }
 
-        sound.fadeEdges(attack: 0.08, release: 0.5)
+        sound.fadeEdges(attack: 0.35, release: tail)
         sound.level(rms: 0.058, peakLimit: 0.60)
         return sound
     }
@@ -292,20 +253,6 @@ public enum WaterSoundMixer {
             sound.add(i, left: mirrored ? r : l, right: mirrored ? l : r)
         }
     }
-
-    private static func addReverb(to sound: inout StereoSound, mix: Float) {
-        var combs = [[1_557, 1_617, 1_491, 1_422], [1_580, 1_640, 1_514, 1_445]].map { $0.map { DampedComb(length: $0) } }
-        var diffusers = [[225, 556], [248, 579]].map { $0.map { Allpass(length: $0) } }
-        sound.transform { _, l, r in
-            func wet(_ c: Int, _ input: Float) -> Float {
-                var sum: Float = 0
-                for k in combs[c].indices { sum += combs[c][k].process(input) }
-                for k in diffusers[c].indices { sum = diffusers[c][k].process(sum) }
-                return sum * 0.25
-            }
-            return (l + wet(0, l) * mix, r + wet(1, r) * mix)
-        }
-    }
 }
 
 private struct StateFilter {
@@ -321,39 +268,5 @@ private struct StateFilter {
         ic1 = 2.0 * v1 - ic1
         ic2 = 2.0 * v2 - ic2
         return v2
-    }
-}
-
-private struct DampedComb {
-    private var buffer: [Float]
-    private var index = 0
-    private var damped: Float = 0
-
-    init(length: Int) {
-        buffer = [Float](repeating: 0, count: length)
-    }
-
-    mutating func process(_ input: Float) -> Float {
-        let output = buffer[index]
-        damped = output * 0.62 + damped * 0.38
-        buffer[index] = input + damped * 0.80
-        index = (index + 1) % buffer.count
-        return output
-    }
-}
-
-private struct Allpass {
-    private var buffer: [Float]
-    private var index = 0
-
-    init(length: Int) {
-        buffer = [Float](repeating: 0, count: length)
-    }
-
-    mutating func process(_ input: Float) -> Float {
-        let delayed = buffer[index]
-        buffer[index] = input + delayed * 0.5
-        index = (index + 1) % buffer.count
-        return delayed - input * 0.5
     }
 }
