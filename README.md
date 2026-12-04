@@ -14,7 +14,7 @@ open dist/Hydrator.app
 
 Click the **💧 droplet icon** in the macOS menu bar:
 - **Trigger Now**: Cascades realistic water across all displays → opens centered camera circle → turns green with a bubble burst and pronounced water ripple when you sip → auto-drains.
-- **Settings & Log…**: Configure reminder interval, Floating Windows, Refraction, Fast Cascade, Permissions, and view your local daily **Water Log**.
+- **Settings & Log…**: Configure reminder interval, Floating Windows, Refraction, Fast Cascade, Sound Effects, Permissions, and view your local daily **Water Log**.
 - **Emergency Drain**: Press `⌘⌥⇧W` anytime or click **Dismiss** at the bottom of the screen.
 
 ## Development & Tests

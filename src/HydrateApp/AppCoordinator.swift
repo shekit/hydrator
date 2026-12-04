@@ -12,6 +12,7 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
     private var overlayManager: OverlayWindowManager!
     private var captureService: ScreenCaptureService!
     private var cameraService: CameraCaptureService!
+    private let soundService = WaterSoundService()
     private var hudController: CameraHUDPanelController!
     private var sessionController: HydrationSessionController!
     private var menuModel: MenuBarViewModel!
@@ -79,6 +80,10 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
                     LaunchAtLoginService.setEnabled(val)
                     self?.sessionController.updateSettings { $0.launchAtLogin = val }
                 },
+                onToggleSound: { [weak self] val in
+                    self?.sessionController.updateSettings { $0.soundEnabled = val }
+                    if !val { self?.soundService.stop() }
+                },
                 onRequestScreenPermission: { [weak self] in
                     ScreenCaptureService.requestScreenRecordingPermission()
                     self?.openPrivacyPane("Privacy_ScreenCapture")
@@ -143,6 +148,7 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
         sessionController.onStateChanged = { [weak self] newState in
             guard let self else { return }
             self.menuModel.state = newState
+            self.playSound(for: newState)
             switch newState {
             case .idle:
                 self.stopAnimationLoop()
@@ -163,6 +169,14 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
                 self.hudController.hide()
             }
         }
+    }
+
+    private func playSound(for state: HydrationSessionState) {
+        guard
+            sessionController.settings.soundEnabled,
+            let cue = WaterSoundCue.cue(for: state, timeline: sessionController.timeline)
+        else { return }
+        soundService.play(cue)
     }
 
     private func setupStatusItem() {
@@ -216,6 +230,9 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
         let displays = OverlayWindowManager.currentDisplayDescriptors()
         sessionController.updateDisplays(displays)
         menuModel.displayCount = displays.count
+        if sessionController.settings.soundEnabled {
+            soundService.prepare(timeline: sessionController.timeline)
+        }
 
         let includeRefraction = sessionController.settings.refractionEnabled
         let includeFloating = sessionController.settings.floatingWindowsEnabled

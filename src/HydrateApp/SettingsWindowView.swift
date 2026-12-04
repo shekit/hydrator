@@ -9,6 +9,7 @@ struct SettingsWindowView: View {
     let onToggleRefraction: (Bool) -> Void
     let onToggleFastCascade: (Bool) -> Void
     let onToggleLaunchAtLogin: (Bool) -> Void
+    let onToggleSound: (Bool) -> Void
     let onRequestScreenPermission: () -> Void
     let onRequestCameraPermission: () -> Void
     let onRelaunchApp: () -> Void
@@ -42,7 +43,7 @@ struct SettingsWindowView: View {
                     Label("Water Log", systemImage: "drop.fill")
                 }
         }
-        .frame(width: 440, height: 390)
+        .frame(width: 440, height: 430)
     }
 
     private var settingsTab: some View {
@@ -80,6 +81,10 @@ struct SettingsWindowView: View {
                 Toggle("Fast Cascade Fill & Drain", isOn: Binding(
                     get: { model.settings.fastCascade },
                     set: { onToggleFastCascade($0) }
+                ))
+                Toggle("Sound Effects", isOn: Binding(
+                    get: { model.settings.soundEnabled },
+                    set: { onToggleSound($0) }
                 ))
             }
 
@@ -240,7 +245,7 @@ final class SettingsWindowController {
         if window == nil {
             let hosting = NSHostingController(rootView: makeView())
             let win = NSWindow(
-                contentRect: NSRect(x: 0, y: 0, width: 440, height: 390),
+                contentRect: NSRect(x: 0, y: 0, width: 440, height: 430),
                 styleMask: [.titled, .closable, .miniaturizable],
                 backing: .buffered,
                 defer: false
