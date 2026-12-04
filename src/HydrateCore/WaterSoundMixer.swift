@@ -41,6 +41,16 @@ public struct StereoSound: Equatable, Sendable {
         transform { _, l, r in (l * gain, r * gain) }
     }
 
+    mutating func softLimit(knee: Float, ceiling: Float) {
+        func limit(_ x: Float) -> Float {
+            let excess = abs(x) - knee
+            guard excess > 0 else { return x }
+            let room = ceiling - knee
+            return (knee + room * tanh(excess / room)) * (x < 0 ? -1 : 1)
+        }
+        transform { _, l, r in (limit(l), limit(r)) }
+    }
+
     mutating func mix(_ other: StereoSound) {
         for i in 0..<min(frameCount, other.frameCount) {
             add(i, left: other.left[i], right: other.right[i])
@@ -148,6 +158,7 @@ public enum WaterSoundMixer {
 
         sound.fadeEdges(attack: 0.02, release: 0.02)
         sound.level(rms: 0.052, peakLimit: 0.50)
+        sound.softLimit(knee: 0.24, ceiling: 0.32)
         return sound
     }
 
@@ -155,7 +166,7 @@ public enum WaterSoundMixer {
         var sound = WaterBurstSynth.body(seed: rng.next())
         var splash = StereoSound(duration: sound.duration)
         addTake(of: pick(bank.splash, &rng), to: &splash, rate: 0.92...1.0, wander: 0, using: &rng) { _ in 0.75 }
-        splash.lowPass { 4_500.0 + 8_000.0 * exp(-3.0 * $0) }
+        splash.lowPass { 4_200.0 + 6_000.0 * exp(-3.0 * $0) }
         sound.mix(splash)
 
         let takes = bank.bubbles.shuffled(using: &rng)
@@ -165,7 +176,7 @@ public enum WaterSoundMixer {
 
         WaterBurstSynth.addReverb(to: &sound, mix: 0.16)
         sound.fadeEdges(attack: 0.004, release: 0.9)
-        sound.level(rms: 0.056, peakLimit: 0.50)
+        sound.level(rms: 0.046, peakLimit: 0.42)
         return sound
     }
 

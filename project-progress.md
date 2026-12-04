@@ -1,5 +1,9 @@
 # HydrateMac — Project Progress
 
+## 2026-12-03 — Explosion Toned Down, Branch Merged to `main`
+- Watery explosion approved, then toned down on request: -23.5 to -24.4 LUFS across 8 takes (was -21.9 to -23.3), boom 0.30 to 0.26, slightly darker splash. Peaks of the rise are soft-limited to 0.32 so the explosion stays the loudest moment; the rise keeps its level.
+- Verified: 31/31 tests, `HYGIENE OK`, release build of `HydrateApp` in `.harness/`. `dist/` was not rebuilt.
+
 ## 2026-12-03 — Softer Rise + Watery Explosion (branch `water-quality-sound`)
 - Listener feedback: use the softer rise and the lake-wave drain; make the explosion quieter or more watery.
 - Rise: flood water under a reversed shore wave, so it swells in. Same clips and balance as the approved preview.

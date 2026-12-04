@@ -21,7 +21,7 @@ enum WaterBurstSynth {
                 let n = rng.noise()
                 return splash[c].process(n, cutoff: 260.0 + 8_200.0 * exp(-5.2 * t), q: 0.8).low * splashEnv * 0.30
                     + swirl[c].process(n, cutoff: swirlCentre, q: 1.6).band * swirlEnv * 0.25
-                    + boom * 0.30
+                    + boom * 0.26
             }
             return (channel(0), channel(1))
         }
