@@ -38,6 +38,7 @@ cp "src/HydrateCore/Shaders/WaterShaders.metal" "$RES_DIR/WaterShaders.metal"
 cp -R "resources/Models/yolo11n.mlmodelc" "$RES_DIR/yolo11n.mlmodelc"
 cp -R "resources/Models/mobileclip2_s2_image.mlmodelc" "$RES_DIR/mobileclip2_s2_image.mlmodelc"
 cp "resources/Models/drink_prompts.json" "$RES_DIR/drink_prompts.json"
+cp -R "resources/Sounds" "$RES_DIR/Sounds"
 
 for bundle in "$BIN_DIR"/*.bundle; do
   if [ -d "$bundle" ]; then
