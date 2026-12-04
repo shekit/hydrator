@@ -1,5 +1,11 @@
 # HydrateMac — Project Progress
 
+## 2026-12-03 — Recorded Water Sounds (branch `water-quality-sound`)
+- `a9aa102`: Replaced every generated sound with CC0 recordings (21 clips, 3.5 MB, `resources/Sounds/CREDITS.md`). `scripts/prepare-sounds.sh` cuts and levels them; `WaterSoundMixer` picks clips, pitch and start point again on every play. No network use at runtime.
+- Apple SoundAnalysis water score, generated to recorded (range across runs of 8 random takes): fill 0.22 to 0.62–0.70, ambience 0.22 to 0.71–0.74, burst 0.20 to 0.45–0.49, drain 0.16 to 0.70–0.75. Synth/instrument score on the burst: 0.61 to 0.29–0.33; on the ambience: 0.16 to 0.23–0.25.
+- Verified: 31/31 tests, `HYGIENE OK`, release build of `HydrateApp` in `.harness/`.
+- Not done: listening test by a person; `dist/` was not rebuilt. `underwater-1..2` come from a recording its author describes as processed; it sits low under real water movement.
+
 ## 2026-12-03 — Water, Burst & Ripple Quality + Sound Effects (branch `water-quality-sound`)
 - `ef275fa`, `eea884f`: Rebuilt the water shader (caustics projected from the refracting wave field, light shafts, foam, spray, lens bubbles), replaced the SwiftUI burst with a GPU bubble burst that spans linked displays, and replaced the neon rings with dispersive wave packets. Session timings, uniforms and states are unchanged.
 - Burst origin moved up 11 pt to match the camera circle. Transient textures are cached per size (two displays of different sizes reallocated every frame before) and released when idle.
