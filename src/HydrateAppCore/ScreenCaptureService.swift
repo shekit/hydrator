@@ -46,12 +46,13 @@ private final class DisplayLiveStreamOutput: NSObject, SCStreamOutput {
 public final class ScreenCaptureService {
     private let renderer: MetalWaterRenderer
     private let streamQueue = DispatchQueue(label: "com.hydratemac.screencapture.stream", qos: .userInteractive)
-    private let textureLock = NSLock()
+    private let stateLock = NSLock()
     private var textureCache: CVMetalTextureCache?
     private var liveCVTextures: [UInt32: CVMetalTexture] = [:]
     private var liveMetalTextures: [UInt32: MTLTexture] = [:]
     private var activeStreams: [SCStream] = []
     private var streamOutputs: [DisplayLiveStreamOutput] = []
+    private var captureGeneration: UInt64 = 0
 
     public init(renderer: MetalWaterRenderer) {
         self.renderer = renderer
@@ -68,20 +69,20 @@ public final class ScreenCaptureService {
     }
 
     public func liveBackdropTexture(for displayID: UInt32) -> MTLTexture? {
-        textureLock.lock()
-        defer { textureLock.unlock() }
+        stateLock.lock()
+        defer { stateLock.unlock() }
         return liveMetalTextures[displayID]
     }
 
     public func stopLiveStreams() {
+        stateLock.lock()
+        captureGeneration &+= 1
         let streamsToStop = activeStreams
         activeStreams.removeAll()
         streamOutputs.removeAll()
-
-        textureLock.lock()
         liveMetalTextures.removeAll()
         liveCVTextures.removeAll()
-        textureLock.unlock()
+        stateLock.unlock()
 
         for stream in streamsToStop {
             Task {
@@ -96,6 +97,10 @@ public final class ScreenCaptureService {
         includeFloatingWindows: Bool
     ) async -> [UInt32: DisplayCaptureSnapshot] {
         stopLiveStreams()
+
+        stateLock.lock()
+        let generation = captureGeneration
+        stateLock.unlock()
 
         var snapshots: [UInt32: DisplayCaptureSnapshot] = [:]
         for id in displayIDs {
@@ -128,84 +133,28 @@ public final class ScreenCaptureService {
                 )
             }
             let scWindowByID = Dictionary(uniqueKeysWithValues: content.windows.map { ($0.windowID, $0) })
+            let targetDisplays = content.displays.filter { displayIDs.contains($0.displayID) }
 
-            for scDisplay in content.displays where displayIDs.contains(scDisplay.displayID) {
-                let displayID = scDisplay.displayID
-                let targetWidth = max(1, min(Int(scDisplay.width), 2560))
-                let targetHeight = max(1, min(Int(scDisplay.height), 1600))
-
-                if includeFloatingWindows {
-                    let selected = ScreenCaptureGeometry.selectFloatingWindows(
-                        candidatesFrontToBack: windowDescriptors,
-                        displayFrame: scDisplay.frame,
-                        excludingPID: myPID,
-                        excludingBundleID: myBundleID
-                    )
-                    let selectedSCWindows = selected.compactMap { scWindowByID[$0.descriptor.windowID] }
-
-                    let cleanBackdropFilter = SCContentFilter(
-                        display: scDisplay,
-                        excludingWindows: ownWindows + selectedSCWindows
-                    )
-
-                    let backdropTex = await captureImageTexture(
-                        filter: cleanBackdropFilter,
-                        width: targetWidth,
-                        height: targetHeight
-                    )
-
-                    var capturedFloating: [CapturedFloatingWindow] = []
-                    for (desc, normFrame) in selected {
-                        guard let scWin = scWindowByID[desc.windowID] else { continue }
-                        let winFilter = SCContentFilter(desktopIndependentWindow: scWin)
-                        let wPx = max(64, min(Int(desc.frame.width * 2), 1920))
-                        let hPx = max(48, min(Int(desc.frame.height * 2), 1200))
-                        if let tex = await captureImageTexture(filter: winFilter, width: wPx, height: hPx) {
-                            capturedFloating.append(
-                                CapturedFloatingWindow(
-                                    input: FloatingWindowInput(id: desc.windowID, normalizedFrame: normFrame),
-                                    texture: tex
-                                )
-                            )
-                        }
+            await withTaskGroup(of: (UInt32, DisplayCaptureSnapshot).self) { displayGroup in
+                for scDisplay in targetDisplays {
+                    displayGroup.addTask { [self] in
+                        let snapshot = await self.captureSingleDisplay(
+                            scDisplay: scDisplay,
+                            ownApps: ownApps,
+                            ownWindows: ownWindows,
+                            windowDescriptors: windowDescriptors,
+                            scWindowByID: scWindowByID,
+                            myPID: myPID,
+                            myBundleID: myBundleID,
+                            includeFloatingWindows: includeFloatingWindows,
+                            generation: generation
+                        )
+                        return (scDisplay.displayID, snapshot)
                     }
+                }
 
-                    NSLog("Hydrator capture display %u: backdrop=%@ floatingWindows=%d", displayID, backdropTex != nil ? "ok" : "nil", capturedFloating.count)
-
-                    await startLiveBackdropStream(
-                        displayID: displayID,
-                        filter: cleanBackdropFilter,
-                        width: targetWidth,
-                        height: targetHeight
-                    )
-
-                    snapshots[displayID] = DisplayCaptureSnapshot(
-                        displayID: displayID,
-                        backdropTexture: backdropTex,
-                        floatingWindows: capturedFloating
-                    )
-                } else {
-                    let filter = SCContentFilter(
-                        display: scDisplay,
-                        excludingApplications: ownApps,
-                        exceptingWindows: []
-                    )
-                    let backdropTex = await captureImageTexture(
-                        filter: filter,
-                        width: targetWidth,
-                        height: targetHeight
-                    )
-                    await startLiveBackdropStream(
-                        displayID: displayID,
-                        filter: filter,
-                        width: targetWidth,
-                        height: targetHeight
-                    )
-                    snapshots[displayID] = DisplayCaptureSnapshot(
-                        displayID: displayID,
-                        backdropTexture: backdropTex,
-                        floatingWindows: []
-                    )
+                for await (id, snap) in displayGroup {
+                    snapshots[id] = snap
                 }
             }
         } catch {
@@ -215,11 +164,124 @@ public final class ScreenCaptureService {
         return snapshots
     }
 
+    private func captureSingleDisplay(
+        scDisplay: SCDisplay,
+        ownApps: [SCRunningApplication],
+        ownWindows: [SCWindow],
+        windowDescriptors: [CapturableWindowDescriptor],
+        scWindowByID: [CGWindowID: SCWindow],
+        myPID: Int32,
+        myBundleID: String?,
+        includeFloatingWindows: Bool,
+        generation: UInt64
+    ) async -> DisplayCaptureSnapshot {
+        let displayID = scDisplay.displayID
+        let targetWidth = max(1, min(Int(scDisplay.width), 2560))
+        let targetHeight = max(1, min(Int(scDisplay.height), 1600))
+
+        if !includeFloatingWindows {
+            let filter = SCContentFilter(
+                display: scDisplay,
+                excludingApplications: ownApps,
+                exceptingWindows: []
+            )
+            let backdropTex = await captureImageTexture(filter: filter, width: targetWidth, height: targetHeight)
+            Task { [weak self] in
+                await self?.startLiveBackdropStream(
+                    displayID: displayID,
+                    filter: filter,
+                    width: targetWidth,
+                    height: targetHeight,
+                    generation: generation
+                )
+            }
+            return DisplayCaptureSnapshot(displayID: displayID, backdropTexture: backdropTex, floatingWindows: [])
+        }
+
+        let selected = ScreenCaptureGeometry.selectFloatingWindows(
+            candidatesFrontToBack: windowDescriptors,
+            displayFrame: scDisplay.frame,
+            excludingPID: myPID,
+            excludingBundleID: myBundleID
+        )
+        let selectedSCWindows = selected.compactMap { scWindowByID[$0.descriptor.windowID] }
+        let cleanBackdropFilter = SCContentFilter(
+            display: scDisplay,
+            excludingWindows: ownWindows + selectedSCWindows
+        )
+
+        enum CapturePart {
+            case backdrop(MTLTexture?)
+            case window(Int, CapturedFloatingWindow?)
+        }
+
+        var backdropTex: MTLTexture?
+        var indexedWindows: [(Int, CapturedFloatingWindow)] = []
+
+        await withTaskGroup(of: CapturePart.self) { partGroup in
+            partGroup.addTask { [self] in
+                let tex = await self.captureImageTexture(
+                    filter: cleanBackdropFilter,
+                    width: targetWidth,
+                    height: targetHeight
+                )
+                return .backdrop(tex)
+            }
+
+            for (idx, item) in selected.enumerated() {
+                guard let scWin = scWindowByID[item.descriptor.windowID] else { continue }
+                let winFilter = SCContentFilter(desktopIndependentWindow: scWin)
+                let wPx = max(64, min(Int(item.descriptor.frame.width * 2), 1920))
+                let hPx = max(48, min(Int(item.descriptor.frame.height * 2), 1200))
+                let input = FloatingWindowInput(id: item.descriptor.windowID, normalizedFrame: item.normalizedFrame)
+
+                partGroup.addTask { [self] in
+                    guard let tex = await self.captureImageTexture(filter: winFilter, width: wPx, height: hPx) else {
+                        return .window(idx, nil)
+                    }
+                    return .window(idx, CapturedFloatingWindow(input: input, texture: tex))
+                }
+            }
+
+            for await part in partGroup {
+                switch part {
+                case .backdrop(let tex):
+                    backdropTex = tex
+                case .window(let idx, let win):
+                    if let win {
+                        indexedWindows.append((idx, win))
+                    }
+                }
+            }
+        }
+
+        // Preserve exact back-to-front painter's order
+        let capturedFloating = indexedWindows.sorted { $0.0 < $1.0 }.map(\.1)
+
+        // Start live SCStream in background so it adds zero latency to starting the water animation
+        Task { [weak self] in
+            await self?.startLiveBackdropStream(
+                displayID: displayID,
+                filter: cleanBackdropFilter,
+                width: targetWidth,
+                height: targetHeight,
+                generation: generation
+            )
+        }
+
+        return DisplayCaptureSnapshot(
+            displayID: displayID,
+            backdropTexture: backdropTex,
+            floatingWindows: capturedFloating
+        )
+    }
+
     private func startLiveBackdropStream(
         displayID: UInt32,
         filter: SCContentFilter,
         width: Int,
-        height: Int
+        height: Int,
+        generation: UInt64
     ) async {
         let cfg = SCStreamConfiguration()
         cfg.width = width
@@ -237,8 +299,18 @@ public final class ScreenCaptureService {
         do {
             try stream.addStreamOutput(output, type: .screen, sampleHandlerQueue: streamQueue)
             try await stream.startCapture()
-            activeStreams.append(stream)
-            streamOutputs.append(output)
+
+            stateLock.lock()
+            let stillCurrent = (captureGeneration == generation)
+            if stillCurrent {
+                activeStreams.append(stream)
+                streamOutputs.append(output)
+            }
+            stateLock.unlock()
+
+            if !stillCurrent {
+                try? await stream.stopCapture()
+            }
         } catch {
             // Live stream is best-effort on top of the initial backdrop snapshot
         }
@@ -266,10 +338,10 @@ public final class ScreenCaptureService {
             return
         }
 
-        textureLock.lock()
+        stateLock.lock()
         liveCVTextures[displayID] = cvTex
         liveMetalTextures[displayID] = mtlTex
-        textureLock.unlock()
+        stateLock.unlock()
     }
 
     private func captureImageTexture(
