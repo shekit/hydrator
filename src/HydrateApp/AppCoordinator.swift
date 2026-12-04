@@ -20,6 +20,7 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
     private var lastFrameUptime: Double = 0
     private var shaderElapsed: Float = 0
     private var isCapturingBackdrop = false
+    private var isCheckingPresence = false
     private var globalKeyMonitor: Any?
     private var localKeyMonitor: Any?
 
@@ -195,15 +196,32 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
     private func startIdleTimer() {
         idleTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
             guard let self else { return }
-            if self.sessionController.state == .idle {
+            if self.sessionController.state == .idle && !self.isCheckingPresence && !self.isCapturingBackdrop {
                 if !self.sessionController.settings.timerPaused {
                     let next = self.sessionController.secondsUntilNextReminder - 1.0
                     if next <= 0 {
-                        self.startHydrationFlow(demoMode: false)
+                        self.checkPresenceAndTrigger()
                     } else {
                         _ = self.sessionController.tick(dt: 1.0)
                     }
                 }
+                self.menuModel.secondsRemaining = self.sessionController.secondsUntilNextReminder
+                self.updateStatusTitle()
+            }
+        }
+    }
+
+    private func checkPresenceAndTrigger() {
+        guard sessionController.state == .idle, !isCheckingPresence, !isCapturingBackdrop else { return }
+        isCheckingPresence = true
+        cameraService.checkPresence(timeoutSeconds: 1.8) { [weak self] present in
+            guard let self else { return }
+            self.isCheckingPresence = false
+            guard self.sessionController.state == .idle else { return }
+            if present {
+                self.startHydrationFlow(demoMode: false)
+            } else {
+                self.sessionController.deferForAbsence()
                 self.menuModel.secondsRemaining = self.sessionController.secondsUntilNextReminder
                 self.updateStatusTitle()
             }

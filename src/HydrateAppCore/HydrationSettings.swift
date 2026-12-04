@@ -16,7 +16,7 @@ public struct HydrationSettings: Codable, Equatable, Sendable {
         floatingWindowsEnabled: Bool = true,
         refractionEnabled: Bool = true,
         fastCascade: Bool = true,
-        drinkDurationSeconds: Double = 1.5,
+        drinkDurationSeconds: Double = 1.2,
         timerPaused: Bool = false,
         drinksCompletedToday: Int = 0,
         lastDrinkDayKey: String = HydrationSettings.dayKey(for: Date())

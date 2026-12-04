@@ -62,6 +62,10 @@ public struct DrinkTrackingSnapshot: Equatable, Sendable {
     public let mouthAnchor: CGPoint?
     public let isHeld: Bool
     public let isAtMouth: Bool
+    public let drinkingProbability: Double
+    public let faceDetected: Bool
+    public let absentSeconds: Double
+    public let shouldAutoDrainForAbsence: Bool
 
     public init(
         status: DrinkStatus,
@@ -69,7 +73,11 @@ public struct DrinkTrackingSnapshot: Equatable, Sendable {
         activeBottle: DrinkwareDetection?,
         mouthAnchor: CGPoint?,
         isHeld: Bool,
-        isAtMouth: Bool
+        isAtMouth: Bool,
+        drinkingProbability: Double = 0.0,
+        faceDetected: Bool = true,
+        absentSeconds: Double = 0.0,
+        shouldAutoDrainForAbsence: Bool = false
     ) {
         self.status = status
         self.progress = progress
@@ -77,14 +85,24 @@ public struct DrinkTrackingSnapshot: Equatable, Sendable {
         self.mouthAnchor = mouthAnchor
         self.isHeld = isHeld
         self.isAtMouth = isAtMouth
+        self.drinkingProbability = drinkingProbability
+        self.faceDetected = faceDetected
+        self.absentSeconds = absentSeconds
+        self.shouldAutoDrainForAbsence = shouldAutoDrainForAbsence
     }
 
     public var statusText: String {
+        if shouldAutoDrainForAbsence {
+            return "Away from desk — draining…"
+        }
+        if !faceDetected && status == .searching {
+            return "Step into view & take a sip"
+        }
         switch status {
         case .searching:
-            return "Hold up your bottle to drink"
+            return "Take a sip from your bottle"
         case .bottleVisible:
-            return "Take a sip to drain"
+            return "Bottle spotted — take a sip"
         case .drinking:
             return "Drinking detected…"
         case .confirmed:

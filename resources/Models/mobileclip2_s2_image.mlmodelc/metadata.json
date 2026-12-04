@@ -1,0 +1,81 @@
+[
+  {
+    "metadataOutputVersion" : "3.0",
+    "storagePrecision" : "Float16",
+    "outputSchema" : [
+      {
+        "hasShapeFlexibility" : "0",
+        "isOptional" : "0",
+        "dataType" : "Float32",
+        "formattedType" : "MultiArray (Float32 1 × 512)",
+        "shortDescription" : "",
+        "shape" : "[1, 512]",
+        "name" : "embedding",
+        "type" : "MultiArray"
+      }
+    ],
+    "modelParameters" : [
+
+    ],
+    "specificationVersion" : 8,
+    "mlProgramOperationTypeHistogram" : {
+      "Ios16.reduceL2Norm" : 1,
+      "Ios17.reshape" : 17,
+      "Ios16.reduceMean" : 4,
+      "Ios16.softmax" : 4,
+      "Ios17.matmul" : 8,
+      "Ios17.transpose" : 16,
+      "Ios17.maximum" : 1,
+      "Split" : 4,
+      "Ios17.add" : 48,
+      "Tile" : 1,
+      "Ios16.sigmoid" : 3,
+      "Ios17.squeeze" : 12,
+      "Ios17.batchNorm" : 4,
+      "Ios17.conv" : 189,
+      "Ios16.relu" : 3,
+      "Ios16.gelu" : 54,
+      "Ios17.cast" : 2,
+      "Ios17.realDiv" : 1,
+      "Ios17.linear" : 9,
+      "Ios17.mul" : 12
+    },
+    "computePrecision" : "Mixed (Float16, Float32, Int32)",
+    "isUpdatable" : "0",
+    "stateSchema" : [
+
+    ],
+    "availability" : {
+      "macOS" : "14.0",
+      "tvOS" : "17.0",
+      "visionOS" : "1.0",
+      "watchOS" : "10.0",
+      "iOS" : "17.0",
+      "macCatalyst" : "17.0"
+    },
+    "modelType" : {
+      "name" : "MLModelType_mlProgram"
+    },
+    "userDefinedMetadata" : {
+      "com.github.apple.coremltools.source_dialect" : "TorchScript",
+      "com.github.apple.coremltools.source" : "torch==2.5.1",
+      "com.github.apple.coremltools.version" : "8.3.0"
+    },
+    "inputSchema" : [
+      {
+        "height" : "256",
+        "colorspace" : "RGB",
+        "isOptional" : "0",
+        "width" : "256",
+        "isColor" : "1",
+        "formattedType" : "Image (Color 256 × 256)",
+        "hasSizeFlexibility" : "0",
+        "type" : "Image",
+        "shortDescription" : "",
+        "name" : "image"
+      }
+    ],
+    "generatedClassName" : "mobileclip2_s2_image",
+    "method" : "predict"
+  }
+]

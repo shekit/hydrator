@@ -189,4 +189,48 @@ final class AppCoreLifecycleTests: XCTestCase {
         XCTAssertFalse(camera.isRunning)
         XCTAssertEqual(controller.state, .draining)
     }
+
+    func testAbsenceDefersBeforeFloodAndAutoDrainsWithoutIncrementingSips() {
+        let store = makeIsolatedStore(name: "absence-handling")
+        let camera = MockCameraController()
+        let displays = [
+            DisplayDescriptor(id: 1, frame: CGRect(x: 0, y: 0, width: 1512, height: 982), isPrimary: true)
+        ]
+        let controller = HydrationSessionController(
+            displays: displays,
+            settingsStore: store,
+            cameraController: camera,
+            absenceSnoozeSeconds: 120.0
+        )
+
+        // Defer before flood keeps state idle and schedules 2m re-check
+        controller.deferForAbsence()
+        XCTAssertEqual(controller.state, .idle)
+        XCTAssertEqual(controller.secondsUntilNextReminder, 120.0, accuracy: 1e-6)
+
+        // Absence while flooded auto-drains, stops camera, does NOT count as a sip, and snoozes 2m
+        controller.triggerReminder(demoMode: false)
+        for _ in 0..<200 {
+            _ = controller.tick(dt: 1.0 / 60.0)
+            if controller.state == .awaitingDrink { break }
+        }
+        XCTAssertTrue(camera.isRunning)
+
+        camera.emit(DrinkTrackingSnapshot(
+            status: .searching, progress: 0.0, activeBottle: nil,
+            mouthAnchor: nil, isHeld: false, isAtMouth: false,
+            drinkingProbability: 0.05, faceDetected: false,
+            absentSeconds: 60.5, shouldAutoDrainForAbsence: true
+        ))
+        XCTAssertEqual(controller.state, .draining)
+        XCTAssertFalse(camera.isRunning)
+        XCTAssertEqual(controller.settings.drinksCompletedToday, 0)
+
+        for _ in 0..<150 {
+            _ = controller.tick(dt: 1.0 / 60.0)
+            if controller.state == .idle { break }
+        }
+        XCTAssertEqual(controller.state, .idle)
+        XCTAssertEqual(controller.secondsUntilNextReminder, 120.0, accuracy: 1e-6)
+    }
 }

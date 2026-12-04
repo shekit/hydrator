@@ -2,6 +2,7 @@ import AVFoundation
 import CoreVideo
 import Foundation
 import HydrateVision
+import Vision
 
 public enum CameraPermissionState: String, Equatable, Sendable {
     case authorized
@@ -11,6 +12,12 @@ public enum CameraPermissionState: String, Equatable, Sendable {
 }
 
 public final class CameraCaptureService: NSObject, CameraControlling, AVCaptureVideoDataOutputSampleBufferDelegate {
+    private enum CaptureMode {
+        case idle
+        case presenceCheck(deadline: Double, completion: (Bool) -> Void)
+        case drinkDetection
+    }
+
     public let session = AVCaptureSession()
     public private(set) var isRunning: Bool = false
     public private(set) var lastErrorMessage: String?
@@ -22,12 +29,14 @@ public final class CameraCaptureService: NSObject, CameraControlling, AVCaptureV
     private let videoOutput = AVCaptureVideoDataOutput()
 
     private var isConfigured = false
-    private var visionDetector: VisionDrinkDetector?
+    private var clipClassifier: MobileCLIPDrinkClassifier?
+    private var clipTracker: CLIPDrinkSessionTracker?
     private var updateHandler: ((DrinkTrackingSnapshot) -> Void)?
     private let stateLock = NSLock()
+    private var mode: CaptureMode = .idle
     private var isProcessingFrame = false
     private var lastProcessedTime: Double = 0
-    private let minFrameInterval: Double = 1.0 / 12.0
+    private let minFrameInterval: Double = 1.0 / 15.0
 
     public override init() {
         super.init()
@@ -49,12 +58,48 @@ public final class CameraCaptureService: NSObject, CameraControlling, AVCaptureV
         }
     }
 
+    /// Brief silent webcam check before flooding: returns `true` as soon as a face is seen
+    /// within `timeoutSeconds`, or `false` if nobody is at the screen (immediately stopping the camera).
+    public func checkPresence(timeoutSeconds: Double = 1.8, completion: @escaping (Bool) -> Void) {
+        guard Self.permissionState() == .authorized else {
+            DispatchQueue.main.async { completion(true) }
+            return
+        }
+
+        let deadline = ProcessInfo.processInfo.systemUptime + max(timeoutSeconds, 0.5)
+        stateLock.lock()
+        mode = .presenceCheck(deadline: deadline, completion: completion)
+        isRunning = true
+        isProcessingFrame = false
+        lastProcessedTime = 0
+        stateLock.unlock()
+
+        sessionQueue.async { [weak self] in
+            guard let self else { return }
+            if !self.isConfigured {
+                guard self.configureSession() else {
+                    self.finishPresenceCheck(found: true)
+                    return
+                }
+                self.isConfigured = true
+            }
+            if !self.session.isRunning {
+                self.session.startRunning()
+            }
+        }
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + timeoutSeconds + 0.15) { [weak self] in
+            self?.finishPresenceCheck(found: false)
+        }
+    }
+
     public func startDetection(
         requiredDuration: Double,
         onUpdate: @escaping (DrinkTrackingSnapshot) -> Void
     ) {
         stateLock.lock()
         updateHandler = onUpdate
+        mode = .drinkDetection
         isRunning = true
         isProcessingFrame = false
         lastProcessedTime = 0
@@ -88,6 +133,7 @@ public final class CameraCaptureService: NSObject, CameraControlling, AVCaptureV
     public func stopDetection() {
         stateLock.lock()
         isRunning = false
+        mode = .idle
         updateHandler = nil
         stateLock.unlock()
 
@@ -99,24 +145,58 @@ public final class CameraCaptureService: NSObject, CameraControlling, AVCaptureV
         }
     }
 
+    private func finishPresenceCheck(found: Bool) {
+        var callback: ((Bool) -> Void)?
+        stateLock.lock()
+        if case .presenceCheck(_, let completion) = mode {
+            callback = completion
+            mode = .idle
+            isRunning = false
+        }
+        stateLock.unlock()
+
+        guard let completion = callback else { return }
+
+        sessionQueue.async { [weak self] in
+            guard let self else { return }
+            self.stateLock.lock()
+            let stillIdle: Bool
+            if case .idle = self.mode { stillIdle = true } else { stillIdle = false }
+            self.stateLock.unlock()
+            if stillIdle && self.session.isRunning {
+                self.session.stopRunning()
+            }
+        }
+
+        DispatchQueue.main.async {
+            completion(found)
+        }
+    }
+
     private func startSessionLocked(requiredDuration: Double) {
         stateLock.lock()
         let shouldRun = isRunning
         stateLock.unlock()
         guard shouldRun else { return }
 
-        if visionDetector == nil {
+        if clipClassifier == nil {
             do {
-                visionDetector = try VisionDrinkDetector(
-                    trackerConfig: DrinkTrackerConfig(requiredDuration: requiredDuration)
-                )
+                clipClassifier = try MobileCLIPDrinkClassifier()
             } catch {
-                reportError("Drink detector model failed to load: \(error)")
+                reportError("MobileCLIP2 model failed to load: \(error)")
                 return
             }
         } else {
-            visionDetector?.reset()
+            clipClassifier?.reset()
         }
+
+        clipTracker = CLIPDrinkSessionTracker(
+            config: CLIPDrinkTrackerConfig(
+                threshold: 0.55,
+                requiredDuration: max(0.8, requiredDuration),
+                absenceAutoDrainSeconds: 60.0
+            )
+        )
 
         if !isConfigured {
             guard configureSession() else { return }
@@ -164,10 +244,14 @@ public final class CameraCaptureService: NSObject, CameraControlling, AVCaptureV
     ) {
         let now = ProcessInfo.processInfo.systemUptime
         stateLock.lock()
-        let active = isRunning
+        let activeMode = mode
         let busy = isProcessingFrame
         let handler = updateHandler
-        if !active || busy || (now - lastProcessedTime) < minFrameInterval {
+        if busy || (now - lastProcessedTime) < minFrameInterval {
+            stateLock.unlock()
+            return
+        }
+        if case .idle = activeMode {
             stateLock.unlock()
             return
         }
@@ -181,17 +265,33 @@ public final class CameraCaptureService: NSObject, CameraControlling, AVCaptureV
             stateLock.unlock()
         }
 
-        guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer), let detector = visionDetector else {
-            return
-        }
+        guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
 
-        if let snapshot = try? detector.process(
-            pixelBuffer: pixelBuffer,
-            timestamp: now,
-            orientation: .upMirrored
-        ) {
-            DispatchQueue.main.async {
-                handler?(snapshot)
+        switch activeMode {
+        case .idle:
+            return
+
+        case .presenceCheck(let deadline, _):
+            let faceReq = VNDetectFaceRectanglesRequest()
+            let reqHandler = VNImageRequestHandler(cvPixelBuffer: pixelBuffer, orientation: .upMirrored, options: [:])
+            try? reqHandler.perform([faceReq])
+            if let faces = faceReq.results, !faces.isEmpty {
+                finishPresenceCheck(found: true)
+            } else if now >= deadline {
+                finishPresenceCheck(found: false)
+            }
+
+        case .drinkDetection:
+            guard let classifier = clipClassifier, let tracker = clipTracker else { return }
+            if let classification = try? classifier.classify(
+                pixelBuffer: pixelBuffer,
+                timestamp: now,
+                orientation: .upMirrored
+            ) {
+                let snapshot = tracker.update(with: classification, timestamp: now)
+                DispatchQueue.main.async {
+                    handler?(snapshot)
+                }
             }
         }
     }

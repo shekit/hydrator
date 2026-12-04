@@ -60,6 +60,18 @@ let package = Package(
                 .linkedFramework("ScreenCaptureKit")
             ]
         ),
+        .executableTarget(
+            name: "DrinkCamTester",
+            dependencies: ["HydrateVision"],
+            path: "src/DrinkCamTester",
+            linkerSettings: [
+                .linkedFramework("AppKit"),
+                .linkedFramework("SwiftUI"),
+                .linkedFramework("AVFoundation"),
+                .linkedFramework("CoreML"),
+                .linkedFramework("Vision")
+            ]
+        ),
         .testTarget(
             name: "HydrateCoreTests",
             dependencies: ["HydrateCore"],

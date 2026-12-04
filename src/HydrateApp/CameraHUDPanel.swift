@@ -117,6 +117,15 @@ struct CameraHUDView: View {
                         Text("\(Int(progress * 100))%")
                             .font(.system(size: 11, weight: .bold, design: .monospaced))
                             .foregroundStyle(ringColor)
+                    } else if let snap = model.snapshot, !snap.faceDetected && snap.absentSeconds >= 5.0 {
+                        let left = max(0, Int((60.0 - snap.absentSeconds).rounded(.up)))
+                        Text("Away • auto-drain in \(left)s")
+                            .font(.system(size: 10, design: .monospaced))
+                            .foregroundStyle(.orange.opacity(0.9))
+                    } else if let snap = model.snapshot {
+                        Text(String(format: "Drink: %.0f%% • ⌘⌥⇧W", snap.drinkingProbability * 100))
+                            .font(.system(size: 10, design: .monospaced))
+                            .foregroundStyle(.white.opacity(0.65))
                     } else {
                         Text("Emergency drain: ⌘⌥⇧W")
                             .font(.system(size: 10))

@@ -30,12 +30,15 @@ public final class HydrationSessionController {
     private let settingsStore: HydrationSettingsStore
     private weak var cameraController: CameraControlling?
     private let demoHoldDuration: Double
+    private let absenceSnoozeSeconds: Double
+    private var nextResetDurationOverride: Double?
 
     public init(
         displays: [DisplayDescriptor],
         settingsStore: HydrationSettingsStore = HydrationSettingsStore(),
         cameraController: CameraControlling? = nil,
-        demoHoldDuration: Double = 2.0
+        demoHoldDuration: Double = 2.0,
+        absenceSnoozeSeconds: Double = 120.0
     ) {
         self.settingsStore = settingsStore
         let loaded = settingsStore.load()
@@ -43,6 +46,7 @@ public final class HydrationSessionController {
         self.secondsUntilNextReminder = Double(loaded.intervalMinutes * 60)
         self.cameraController = cameraController
         self.demoHoldDuration = demoHoldDuration
+        self.absenceSnoozeSeconds = absenceSnoozeSeconds
         self.timeline = CascadeTimeline(displays: displays, config: loaded.cascadeConfig)
     }
 
@@ -77,9 +81,15 @@ public final class HydrationSessionController {
         transition(to: .filling(demoMode: demoMode))
     }
 
+    public func deferForAbsence() {
+        guard state == .idle else { return }
+        secondsUntilNextReminder = absenceSnoozeSeconds
+    }
+
     public func emergencyDismiss() {
         guard state != .idle && state != .draining else { return }
         cameraController?.stopDetection()
+        nextResetDurationOverride = nil
         timeline.startDrain()
         transition(to: .draining)
     }
@@ -100,6 +110,12 @@ public final class HydrationSessionController {
             try? settingsStore.save(settings)
             onSettingsChanged?(settings)
 
+            nextResetDurationOverride = nil
+            timeline.startDrain()
+            transition(to: .draining)
+        } else if snapshot.shouldAutoDrainForAbsence {
+            cameraController?.stopDetection()
+            nextResetDurationOverride = absenceSnoozeSeconds
             timeline.startDrain()
             transition(to: .draining)
         }
@@ -152,7 +168,8 @@ public final class HydrationSessionController {
             if timeline.phase == .idle {
                 latestDrinkSnapshot = nil
                 onDrinkProgressChanged?(nil)
-                secondsUntilNextReminder = Double(settings.intervalMinutes * 60)
+                secondsUntilNextReminder = nextResetDurationOverride ?? Double(settings.intervalMinutes * 60)
+                nextResetDurationOverride = nil
                 transition(to: .idle)
             }
             return states
