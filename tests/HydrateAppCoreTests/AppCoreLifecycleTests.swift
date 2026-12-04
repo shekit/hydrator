@@ -139,15 +139,24 @@ final class AppCoreLifecycleTests: XCTestCase {
         XCTAssertEqual(controller.state, .awaitingDrink)
         XCTAssertTrue(camera.isRunning)
 
-        // Confirmed drinking immediately stops camera, increments count, and begins drain
+        // Confirmed drinking stops camera, records timestamp in log, plays confirmation ripple, then drains
         camera.emit(DrinkTrackingSnapshot(
             status: .confirmed, progress: 1.0, activeBottle: nil,
             mouthAnchor: nil, isHeld: true, isAtMouth: true
         ))
-        XCTAssertEqual(controller.state, .draining)
+        XCTAssertEqual(controller.state, .confirming(progress: 0.0))
         XCTAssertFalse(camera.isRunning)
         XCTAssertEqual(camera.stopCount, 1)
         XCTAssertEqual(controller.settings.drinksCompletedToday, 1)
+        XCTAssertEqual(controller.settings.drinkLog.count, 1)
+        XCTAssertEqual(controller.settings.dailySummaries().first?.count, 1)
+
+        // Advance through confirmation ripple -> transitions to draining -> idle
+        for _ in 0..<100 {
+            _ = controller.tick(dt: 1.0 / 60.0)
+            if controller.state == .draining { break }
+        }
+        XCTAssertEqual(controller.state, .draining)
 
         for _ in 0..<150 {
             _ = controller.tick(dt: 1.0 / 60.0)

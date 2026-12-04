@@ -14,9 +14,10 @@ public struct WaterUniforms {
     public var refractionStrength: Float
     public var hasBackdrop: UInt32
     public var overlayOpacity: Float
-    public var padding0: Float
+    public var rippleProgress: Float
     public var shallowTint: SIMD4<Float>
     public var deepTint: SIMD4<Float>
+    public var rippleParams: SIMD4<Float>
 
     public init(
         time: Float,
@@ -26,6 +27,9 @@ public struct WaterUniforms {
         refractionStrength: Float = 1.0,
         hasBackdrop: Bool = true,
         overlayOpacity: Float = 1.0,
+        rippleProgress: Float = 0.0,
+        rippleOrigin: SIMD2<Float> = SIMD2<Float>(0.5, 0.5),
+        rippleStrength: Float = 1.0,
         shallowTint: SIMD4<Float> = SIMD4<Float>(0.10, 0.62, 0.80, 1.0),
         deepTint: SIMD4<Float> = SIMD4<Float>(0.03, 0.24, 0.44, 1.0)
     ) {
@@ -36,9 +40,10 @@ public struct WaterUniforms {
         self.refractionStrength = refractionStrength
         self.hasBackdrop = hasBackdrop ? 1 : 0
         self.overlayOpacity = overlayOpacity
-        self.padding0 = 0
+        self.rippleProgress = rippleProgress
         self.shallowTint = shallowTint
         self.deepTint = deepTint
+        self.rippleParams = SIMD4<Float>(rippleOrigin.x, rippleOrigin.y, rippleStrength, 0)
     }
 }
 

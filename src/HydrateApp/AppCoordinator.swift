@@ -7,6 +7,7 @@ import SwiftUI
 final class AppCoordinator: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem!
     private var popover: NSPopover!
+    private var settingsWindowController: SettingsWindowController!
     private var renderer: MetalWaterRenderer!
     private var overlayManager: OverlayWindowManager!
     private var captureService: ScreenCaptureService!
@@ -30,7 +31,7 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
         do {
             renderer = try MetalWaterRenderer()
         } catch {
-            NSLog("HydrateMac failed to initialize Metal renderer: \(error)")
+            NSLog("Hydrator failed to initialize Metal renderer: \(error)")
             NSApp.terminate(nil)
             return
         }
@@ -51,6 +52,43 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
 
         hudController = CameraHUDPanelController(session: cameraService.session) { [weak self] in
             self?.sessionController.emergencyDismiss()
+        }
+
+        settingsWindowController = SettingsWindowController { [weak self] in
+            guard let self else { fatalError("Coordinator deallocated") }
+            return SettingsWindowView(
+                model: self.menuModel,
+                onSelectInterval: { [weak self] mins in
+                    self?.sessionController.updateSettings { $0.intervalMinutes = mins }
+                    self?.menuModel.secondsRemaining = self?.sessionController.secondsUntilNextReminder ?? Double(mins * 60)
+                    self?.updateStatusTitle()
+                },
+                onToggleFloating: { [weak self] val in
+                    self?.sessionController.updateSettings { $0.floatingWindowsEnabled = val }
+                },
+                onToggleRefraction: { [weak self] val in
+                    self?.sessionController.updateSettings { $0.refractionEnabled = val }
+                },
+                onToggleFastCascade: { [weak self] val in
+                    self?.sessionController.updateSettings { $0.fastCascade = val }
+                },
+                onRequestScreenPermission: { [weak self] in
+                    ScreenCaptureService.requestScreenRecordingPermission()
+                    self?.openPrivacyPane("Privacy_ScreenCapture")
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { self?.refreshPermissions() }
+                },
+                onRequestCameraPermission: { [weak self] in
+                    CameraCaptureService.requestPermission { _ in
+                        self?.refreshPermissions()
+                    }
+                },
+                onClearLog: { [weak self] in
+                    self?.sessionController.updateSettings {
+                        $0.drinkLog.removeAll()
+                        $0.drinksCompletedToday = 0
+                    }
+                }
+            )
         }
 
         wireCallbacks()
@@ -95,6 +133,8 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
                 self.startAnimationLoop()
             case .awaitingDrink:
                 self.hudController.show()
+            case .confirming(let p):
+                self.hudController.showConfirmation(progress: p)
             case .demoHold:
                 self.hudController.hide()
             case .draining:
@@ -106,7 +146,7 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
     private func setupStatusItem() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         if let button = statusItem.button {
-            button.image = NSImage(systemSymbolName: "drop.fill", accessibilityDescription: "HydrateMac")
+            button.image = NSImage(systemSymbolName: "drop.fill", accessibilityDescription: "Hydrator")
             button.imagePosition = .imageLeading
             button.action = #selector(togglePopover)
             button.target = self
@@ -115,36 +155,16 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
 
         let view = MenuBarPopoverView(
             model: menuModel,
-            onTriggerNow: { [weak self] in self?.startHydrationFlow(demoMode: false) },
-            onDemoFillDrain: { [weak self] in self?.startHydrationFlow(demoMode: true) },
+            onTriggerNow: { [weak self] in self?.startHydrationFlow() },
             onDrainNow: { [weak self] in self?.sessionController.emergencyDismiss() },
             onTogglePause: { [weak self] in
                 self?.sessionController.updateSettings { $0.timerPaused.toggle() }
                 self?.updateStatusTitle()
             },
-            onSelectInterval: { [weak self] mins in
-                self?.sessionController.updateSettings { $0.intervalMinutes = mins }
-                self?.menuModel.secondsRemaining = self?.sessionController.secondsUntilNextReminder ?? Double(mins * 60)
-                self?.updateStatusTitle()
-            },
-            onToggleFloating: { [weak self] val in
-                self?.sessionController.updateSettings { $0.floatingWindowsEnabled = val }
-            },
-            onToggleRefraction: { [weak self] val in
-                self?.sessionController.updateSettings { $0.refractionEnabled = val }
-            },
-            onToggleFastCascade: { [weak self] val in
-                self?.sessionController.updateSettings { $0.fastCascade = val }
-            },
-            onRequestScreenPermission: { [weak self] in
-                ScreenCaptureService.requestScreenRecordingPermission()
-                self?.openPrivacyPane("Privacy_ScreenCapture")
-                DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { self?.refreshPermissions() }
-            },
-            onRequestCameraPermission: { [weak self] in
-                CameraCaptureService.requestPermission { _ in
-                    self?.refreshPermissions()
-                }
+            onOpenSettings: { [weak self] in
+                self?.popover.performClose(nil)
+                self?.refreshPermissions()
+                self?.settingsWindowController.show()
             },
             onQuit: { NSApp.terminate(nil) }
         )
@@ -165,7 +185,7 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
         }
     }
 
-    private func startHydrationFlow(demoMode: Bool) {
+    private func startHydrationFlow() {
         guard sessionController.state == .idle, !isCapturingBackdrop else { return }
         popover.performClose(nil)
         isCapturingBackdrop = true
@@ -188,7 +208,7 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
             await MainActor.run {
                 self.isCapturingBackdrop = false
                 self.overlayManager.applyCaptures(captures)
-                self.sessionController.triggerReminder(demoMode: demoMode)
+                self.sessionController.triggerReminder(demoMode: false)
             }
         }
     }
@@ -219,7 +239,7 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
             self.isCheckingPresence = false
             guard self.sessionController.state == .idle else { return }
             if present {
-                self.startHydrationFlow(demoMode: false)
+                self.startHydrationFlow()
             } else {
                 self.sessionController.deferForAbsence()
                 self.menuModel.secondsRemaining = self.sessionController.secondsUntilNextReminder
@@ -241,9 +261,14 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
             self.shaderElapsed += Float(dt)
 
             let states = self.sessionController.tick(dt: dt)
+            if case .confirming(let p) = self.sessionController.state {
+                self.hudController.showConfirmation(progress: p)
+            }
+
             self.overlayManager.renderFrame(
                 states: states,
                 elapsedTime: self.shaderElapsed,
+                rippleProgress: Float(self.sessionController.rippleProgress),
                 refractionEnabled: self.sessionController.settings.refractionEnabled,
                 floatingWindowsEnabled: self.sessionController.settings.floatingWindowsEnabled,
                 liveBackdropProvider: { [weak self] displayID in

@@ -5,15 +5,15 @@
     <key>CFBundleDevelopmentRegion</key>
     <string>en</string>
     <key>CFBundleExecutable</key>
-    <string>HydrateApp</string>
+    <string>Hydrator</string>
     <key>CFBundleIdentifier</key>
-    <string>com.hydratemac.app</string>
+    <string>com.hydrator.app</string>
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
     <key>CFBundleName</key>
-    <string>HydrateMac</string>
+    <string>Hydrator</string>
     <key>CFBundleDisplayName</key>
-    <string>HydrateMac</string>
+    <string>Hydrator</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
@@ -27,8 +27,8 @@
     <key>NSHighResolutionCapable</key>
     <true/>
     <key>NSCameraUsageDescription</key>
-    <string>HydrateMac activates your camera only while the hydration overlay is full to detect when you drink from a bottle or cup and automatically drain the water.</string>
+    <string>Hydrator activates your camera only during reminders to verify presence and detect when you drink water on-device so the water drains automatically.</string>
     <key>NSScreenCaptureUsageDescription</key>
-    <string>HydrateMac captures your desktop and visible windows during reminders to render realistic underwater refraction and floating window buoyancy.</string>
+    <string>Hydrator captures your desktop and visible windows during reminders to render realistic underwater refraction and floating window buoyancy.</string>
 </dict>
 </plist>

@@ -102,7 +102,7 @@ public final class ScreenCaptureService {
             snapshots[id] = .empty(displayID: id)
         }
 
-        guard includeRefraction, Self.hasScreenRecordingPermission() else {
+        guard (includeRefraction || includeFloatingWindows), Self.hasScreenRecordingPermission() else {
             return snapshots
         }
 

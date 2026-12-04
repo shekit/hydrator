@@ -6,6 +6,7 @@ public enum HydrationSessionState: Equatable, Sendable {
     case idle
     case filling(demoMode: Bool)
     case awaitingDrink
+    case confirming(progress: Double)
     case demoHold(remainingSeconds: Double)
     case draining
 }
@@ -22,6 +23,7 @@ public final class HydrationSessionController {
     public private(set) var secondsUntilNextReminder: Double
     public private(set) var latestDrinkSnapshot: DrinkTrackingSnapshot?
     public private(set) var timeline: CascadeTimeline
+    public private(set) var rippleProgress: Double = 0.0
 
     public var onStateChanged: ((HydrationSessionState) -> Void)?
     public var onDrinkProgressChanged: ((DrinkTrackingSnapshot?) -> Void)?
@@ -30,14 +32,17 @@ public final class HydrationSessionController {
     private let settingsStore: HydrationSettingsStore
     private weak var cameraController: CameraControlling?
     private let demoHoldDuration: Double
+    private let confirmationDuration: Double
     private let absenceSnoozeSeconds: Double
     private var nextResetDurationOverride: Double?
+    private var confirmElapsed: Double = 0.0
 
     public init(
         displays: [DisplayDescriptor],
         settingsStore: HydrationSettingsStore = HydrationSettingsStore(),
         cameraController: CameraControlling? = nil,
         demoHoldDuration: Double = 2.0,
+        confirmationDuration: Double = 1.0,
         absenceSnoozeSeconds: Double = 120.0
     ) {
         self.settingsStore = settingsStore
@@ -46,6 +51,7 @@ public final class HydrationSessionController {
         self.secondsUntilNextReminder = Double(loaded.intervalMinutes * 60)
         self.cameraController = cameraController
         self.demoHoldDuration = demoHoldDuration
+        self.confirmationDuration = max(0.2, confirmationDuration)
         self.absenceSnoozeSeconds = absenceSnoozeSeconds
         self.timeline = CascadeTimeline(displays: displays, config: loaded.cascadeConfig)
     }
@@ -76,6 +82,8 @@ public final class HydrationSessionController {
     public func triggerReminder(demoMode: Bool = false) {
         guard state == .idle else { return }
         latestDrinkSnapshot = nil
+        rippleProgress = 0.0
+        confirmElapsed = 0.0
         onDrinkProgressChanged?(nil)
         timeline.startFill()
         transition(to: .filling(demoMode: demoMode))
@@ -90,6 +98,7 @@ public final class HydrationSessionController {
         guard state != .idle && state != .draining else { return }
         cameraController?.stopDetection()
         nextResetDurationOverride = nil
+        rippleProgress = 0.0
         timeline.startDrain()
         transition(to: .draining)
     }
@@ -101,21 +110,18 @@ public final class HydrationSessionController {
 
         if snapshot.status == .confirmed {
             cameraController?.stopDetection()
-            let today = HydrationSettings.dayKey(for: now)
-            if settings.lastDrinkDayKey != today {
-                settings.drinksCompletedToday = 0
-                settings.lastDrinkDayKey = today
-            }
-            settings.drinksCompletedToday += 1
+            settings.recordDrink(at: now)
             try? settingsStore.save(settings)
             onSettingsChanged?(settings)
 
             nextResetDurationOverride = nil
-            timeline.startDrain()
-            transition(to: .draining)
+            confirmElapsed = 0.0
+            rippleProgress = 0.001
+            transition(to: .confirming(progress: 0.0))
         } else if snapshot.shouldAutoDrainForAbsence {
             cameraController?.stopDetection()
             nextResetDurationOverride = absenceSnoozeSeconds
+            rippleProgress = 0.0
             timeline.startDrain()
             transition(to: .draining)
         }
@@ -152,6 +158,20 @@ public final class HydrationSessionController {
         case .awaitingDrink:
             return timeline.advance(by: safeDt)
 
+        case .confirming:
+            confirmElapsed += safeDt
+            let p = min(max(confirmElapsed / confirmationDuration, 0.0), 1.0)
+            rippleProgress = p
+            let states = timeline.advance(by: safeDt)
+            if p >= 1.0 {
+                rippleProgress = 0.0
+                timeline.startDrain()
+                transition(to: .draining)
+            } else {
+                state = .confirming(progress: p)
+            }
+            return states
+
         case .demoHold(let remaining):
             let states = timeline.advance(by: safeDt)
             let nextRemaining = remaining - safeDt
@@ -167,6 +187,7 @@ public final class HydrationSessionController {
             let states = timeline.advance(by: safeDt)
             if timeline.phase == .idle {
                 latestDrinkSnapshot = nil
+                rippleProgress = 0.0
                 onDrinkProgressChanged?(nil)
                 secondsUntilNextReminder = nextResetDurationOverride ?? Double(settings.intervalMinutes * 60)
                 nextResetDurationOverride = nil

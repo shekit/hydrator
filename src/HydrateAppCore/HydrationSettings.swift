@@ -1,6 +1,15 @@
 import Foundation
 import HydrateCore
 
+public struct DailyDrinkSummary: Equatable, Identifiable, Sendable {
+    public let id: String
+    public let dayKey: String
+    public let date: Date
+    public let timestamps: [Date]
+
+    public var count: Int { timestamps.count }
+}
+
 public struct HydrationSettings: Codable, Equatable, Sendable {
     public var intervalMinutes: Int
     public var floatingWindowsEnabled: Bool
@@ -10,6 +19,7 @@ public struct HydrationSettings: Codable, Equatable, Sendable {
     public var timerPaused: Bool
     public var drinksCompletedToday: Int
     public var lastDrinkDayKey: String
+    public var drinkLog: [Date]
 
     public init(
         intervalMinutes: Int = 30,
@@ -19,7 +29,8 @@ public struct HydrationSettings: Codable, Equatable, Sendable {
         drinkDurationSeconds: Double = 1.2,
         timerPaused: Bool = false,
         drinksCompletedToday: Int = 0,
-        lastDrinkDayKey: String = HydrationSettings.dayKey(for: Date())
+        lastDrinkDayKey: String = HydrationSettings.dayKey(for: Date()),
+        drinkLog: [Date] = []
     ) {
         self.intervalMinutes = max(1, intervalMinutes)
         self.floatingWindowsEnabled = floatingWindowsEnabled
@@ -29,6 +40,48 @@ public struct HydrationSettings: Codable, Equatable, Sendable {
         self.timerPaused = timerPaused
         self.drinksCompletedToday = max(0, drinksCompletedToday)
         self.lastDrinkDayKey = lastDrinkDayKey
+        self.drinkLog = drinkLog
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case intervalMinutes, floatingWindowsEnabled, refractionEnabled, fastCascade
+        case drinkDurationSeconds, timerPaused, drinksCompletedToday, lastDrinkDayKey, drinkLog
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        intervalMinutes = max(1, try c.decodeIfPresent(Int.self, forKey: .intervalMinutes) ?? 30)
+        floatingWindowsEnabled = try c.decodeIfPresent(Bool.self, forKey: .floatingWindowsEnabled) ?? true
+        refractionEnabled = try c.decodeIfPresent(Bool.self, forKey: .refractionEnabled) ?? true
+        fastCascade = try c.decodeIfPresent(Bool.self, forKey: .fastCascade) ?? true
+        drinkDurationSeconds = min(max(try c.decodeIfPresent(Double.self, forKey: .drinkDurationSeconds) ?? 1.2, 0.8), 4.0)
+        timerPaused = try c.decodeIfPresent(Bool.self, forKey: .timerPaused) ?? false
+        drinksCompletedToday = max(0, try c.decodeIfPresent(Int.self, forKey: .drinksCompletedToday) ?? 0)
+        lastDrinkDayKey = try c.decodeIfPresent(String.self, forKey: .lastDrinkDayKey) ?? HydrationSettings.dayKey(for: Date())
+        drinkLog = try c.decodeIfPresent([Date].self, forKey: .drinkLog) ?? []
+    }
+
+    public mutating func recordDrink(at date: Date = Date()) {
+        let today = Self.dayKey(for: date)
+        if lastDrinkDayKey != today {
+            drinksCompletedToday = 0
+            lastDrinkDayKey = today
+        }
+        drinksCompletedToday += 1
+        drinkLog.append(date)
+        if drinkLog.count > 500 {
+            drinkLog.removeFirst(drinkLog.count - 500)
+        }
+    }
+
+    public func dailySummaries() -> [DailyDrinkSummary] {
+        let grouped = Dictionary(grouping: drinkLog) { Self.dayKey(for: $0) }
+        return grouped.compactMap { key, dates -> DailyDrinkSummary? in
+            let sorted = dates.sorted(by: >)
+            guard let first = sorted.first else { return nil }
+            return DailyDrinkSummary(id: key, dayKey: key, date: first, timestamps: sorted)
+        }
+        .sorted { $0.dayKey > $1.dayKey }
     }
 
     public var cascadeConfig: CascadeConfig {
@@ -72,7 +125,6 @@ public final class HydrationSettingsStore {
         } else if let envDir = environment["HYDRATE_DATA_DIR"], !envDir.trimmingCharacters(in: .whitespaces).isEmpty {
             baseDir = URL(fileURLWithPath: envDir, isDirectory: true)
         } else {
-            // Keep runtime data inside the project folder (`data/`) when launched from a project tree
             let cwd = URL(fileURLWithPath: FileManager.default.currentDirectoryPath, isDirectory: true)
             let repoDataDir = Self.findProjectDataDirectory(startingAt: Bundle.main.bundleURL)
                 ?? Self.findProjectDataDirectory(startingAt: cwd)
@@ -98,7 +150,7 @@ public final class HydrationSettingsStore {
     public func load(now: Date = Date()) -> HydrationSettings {
         guard
             let data = try? Data(contentsOf: fileURL),
-            var decoded = try? JSONDecoder().decode(HydrationSettings.self, from: data)
+            var decoded = try? makeDecoder().decode(HydrationSettings.self, from: data)
         else {
             return HydrationSettings(lastDrinkDayKey: HydrationSettings.dayKey(for: now))
         }
@@ -117,7 +169,14 @@ public final class HydrationSettingsStore {
         )
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        encoder.dateEncodingStrategy = .iso8601
         let data = try encoder.encode(settings)
         try data.write(to: fileURL, options: .atomic)
+    }
+
+    private func makeDecoder() -> JSONDecoder {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return decoder
     }
 }

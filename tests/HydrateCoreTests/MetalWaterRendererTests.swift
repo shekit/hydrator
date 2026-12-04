@@ -52,6 +52,22 @@ final class MetalWaterRendererTests: XCTestCase {
             backdropTexture: backdropTex,
             floatingWindows: floatingItems
         )
+        let rippleTex = try renderer.renderOffscreen(
+            width: width,
+            height: height,
+            uniforms: WaterUniforms(
+                time: simTime + 0.5,
+                fillLevel: 1.0,
+                turbulence: 0.35,
+                aspectRatio: aspect,
+                hasBackdrop: true,
+                rippleProgress: 0.35,
+                rippleOrigin: SIMD2<Float>(0.5, 0.5),
+                rippleStrength: 1.15
+            ),
+            backdropTexture: backdropTex,
+            floatingWindows: floatingItems
+        )
         let fallbackTex = try renderer.renderOffscreen(
             width: width,
             height: height,
@@ -63,7 +79,17 @@ final class MetalWaterRendererTests: XCTestCase {
         let emptyPixels = MetalWaterRenderer.readPixelsBGRA(from: emptyTex)
         let midPixels = MetalWaterRenderer.readPixelsBGRA(from: midTex)
         let fullPixels = MetalWaterRenderer.readPixelsBGRA(from: fullTex)
+        let ripplePixels = MetalWaterRenderer.readPixelsBGRA(from: rippleTex)
         let fallbackPixels = MetalWaterRenderer.readPixelsBGRA(from: fallbackTex)
+
+        // Pronounced ripple should visibly change underwater pixels compared to calm full water
+        var diffSum = 0
+        for i in stride(from: 0, to: fullPixels.count, by: 4) {
+            diffSum += abs(Int(ripplePixels[i]) - Int(fullPixels[i]))
+                + abs(Int(ripplePixels[i + 1]) - Int(fullPixels[i + 1]))
+                + abs(Int(ripplePixels[i + 2]) - Int(fullPixels[i + 2]))
+        }
+        XCTAssertGreaterThan(Double(diffSum) / Double(width * height), 5.0)
 
         // At fill 0.0, overlay should be fully transparent
         let emptyAlphaSum = stride(from: 3, to: emptyPixels.count, by: 4).reduce(0) { $0 + Int(emptyPixels[$1]) }
@@ -91,6 +117,7 @@ final class MetalWaterRendererTests: XCTestCase {
         try MetalWaterRenderer.savePNG(texture: emptyTex, to: runsDir.appendingPathComponent("water-fill-0.0.png"))
         try MetalWaterRenderer.savePNG(texture: midTex, to: runsDir.appendingPathComponent("water-fill-0.5.png"))
         try MetalWaterRenderer.savePNG(texture: fullTex, to: runsDir.appendingPathComponent("water-fill-1.0.png"))
+        try MetalWaterRenderer.savePNG(texture: rippleTex, to: runsDir.appendingPathComponent("water-ripple-confirm.png"))
         try MetalWaterRenderer.savePNG(texture: fallbackTex, to: runsDir.appendingPathComponent("water-fallback-0.5.png"))
     }
 

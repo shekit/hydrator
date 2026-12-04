@@ -16,6 +16,7 @@ final class DisplayOverlaySlot: NSObject, MTKViewDelegate {
     var currentFillLevel: Float = 0
     var currentTurbulence: Float = 0.25
     var currentTime: Float = 0
+    var currentRippleProgress: Float = 0
     var refractionEnabled: Bool = true
     var floatingWindowsEnabled: Bool = true
 
@@ -95,7 +96,7 @@ final class DisplayOverlaySlot: NSObject, MTKViewDelegate {
         }
 
         let activeBackdrop = liveBackdropTexture ?? captureSnapshot.backdropTexture
-        let hasBackdrop = refractionEnabled && (activeBackdrop != nil)
+        let hasBackdrop = (refractionEnabled || floatingWindowsEnabled) && (activeBackdrop != nil)
         let uniforms = WaterUniforms(
             time: currentTime,
             fillLevel: currentFillLevel,
@@ -103,7 +104,10 @@ final class DisplayOverlaySlot: NSObject, MTKViewDelegate {
             aspectRatio: aspect,
             refractionStrength: refractionEnabled ? 1.0 : 0.0,
             hasBackdrop: hasBackdrop,
-            overlayOpacity: 1.0
+            overlayOpacity: 1.0,
+            rippleProgress: currentRippleProgress,
+            rippleOrigin: SIMD2<Float>(0.5, 0.5),
+            rippleStrength: 1.15
         )
 
         renderer.encode(
@@ -199,12 +203,14 @@ final class OverlayWindowManager {
     func renderFrame(
         states: [ScreenWaterState],
         elapsedTime: Float,
+        rippleProgress: Float,
         refractionEnabled: Bool,
         floatingWindowsEnabled: Bool,
         liveBackdropProvider: (UInt32) -> MTLTexture? = { _ in nil }
     ) {
         guard isVisible else { return }
         let stateByID = Dictionary(uniqueKeysWithValues: states.map { ($0.displayID, $0) })
+        let primaryID = NSScreen.screens.first.flatMap { Self.displayID(for: $0) }
         for (id, slot) in slots {
             let state = stateByID[id]
             let fill = Float(state?.fillLevel ?? 0.0)
@@ -212,6 +218,7 @@ final class OverlayWindowManager {
             slot.currentFillLevel = fill
             slot.currentTurbulence = min(0.25 + speed * 0.85, 1.35)
             slot.currentTime = elapsedTime
+            slot.currentRippleProgress = (id == primaryID) ? rippleProgress : max(0.0, (rippleProgress - 0.18) / 0.82)
             slot.refractionEnabled = refractionEnabled
             slot.floatingWindowsEnabled = floatingWindowsEnabled
             slot.liveBackdropTexture = liveBackdropProvider(id)
