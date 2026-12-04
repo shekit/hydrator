@@ -14,6 +14,7 @@ public enum CameraPermissionState: String, Equatable, Sendable {
 public final class CameraCaptureService: NSObject, CameraControlling, AVCaptureVideoDataOutputSampleBufferDelegate {
     private enum CaptureMode {
         case idle
+        case warmingUp
         case presenceCheck(deadline: Double, completion: (Bool) -> Void)
         case drinkDetection
     }
@@ -26,10 +27,12 @@ public final class CameraCaptureService: NSObject, CameraControlling, AVCaptureV
 
     private let sessionQueue = DispatchQueue(label: "com.hydratemac.camera.session", qos: .userInitiated)
     private let visionQueue = DispatchQueue(label: "com.hydratemac.camera.vision", qos: .userInitiated)
+    private let modelLoadQueue = DispatchQueue(label: "com.hydratemac.camera.model", qos: .utility)
     private let videoOutput = AVCaptureVideoDataOutput()
 
     private var isConfigured = false
     private var clipClassifier: MobileCLIPDrinkClassifier?
+    private var isLoadingModel = false
     private var clipTracker: CLIPDrinkSessionTracker?
     private var updateHandler: ((DrinkTrackingSnapshot) -> Void)?
     private let stateLock = NSLock()
@@ -55,6 +58,50 @@ public final class CameraCaptureService: NSObject, CameraControlling, AVCaptureV
     public static func requestPermission(completion: @escaping (Bool) -> Void) {
         AVCaptureDevice.requestAccess(for: .video) { granted in
             DispatchQueue.main.async { completion(granted) }
+        }
+    }
+
+    /// Preloads MobileCLIP2 CoreML model on a background queue at app startup without turning on the camera.
+    public func preloadModel() {
+        stateLock.lock()
+        if clipClassifier != nil || isLoadingModel {
+            stateLock.unlock()
+            return
+        }
+        isLoadingModel = true
+        stateLock.unlock()
+
+        modelLoadQueue.async { [weak self] in
+            guard let self else { return }
+            let loaded = try? MobileCLIPDrinkClassifier()
+            self.stateLock.lock()
+            if let loaded { self.clipClassifier = loaded }
+            self.isLoadingModel = false
+            self.stateLock.unlock()
+        }
+    }
+
+    /// Starts the webcam preview immediately during the water-rise animation so video is instant when the circle opens.
+    public func warmUpPreview() {
+        guard Self.permissionState() == .authorized else { return }
+        preloadModel()
+
+        stateLock.lock()
+        if case .idle = mode {
+            mode = .warmingUp
+        }
+        isRunning = true
+        stateLock.unlock()
+
+        sessionQueue.async { [weak self] in
+            guard let self else { return }
+            if !self.isConfigured {
+                guard self.configureSession() else { return }
+                self.isConfigured = true
+            }
+            if !self.session.isRunning {
+                self.session.startRunning()
+            }
         }
     }
 
@@ -97,18 +144,28 @@ public final class CameraCaptureService: NSObject, CameraControlling, AVCaptureV
         requiredDuration: Double,
         onUpdate: @escaping (DrinkTrackingSnapshot) -> Void
     ) {
+        preloadModel()
+
         stateLock.lock()
         updateHandler = onUpdate
         mode = .drinkDetection
         isRunning = true
         isProcessingFrame = false
         lastProcessedTime = 0
+        clipClassifier?.reset()
+        clipTracker = CLIPDrinkSessionTracker(
+            config: CLIPDrinkTrackerConfig(
+                threshold: 0.55,
+                requiredDuration: max(0.8, requiredDuration),
+                absenceAutoDrainSeconds: 60.0
+            )
+        )
         stateLock.unlock()
 
         let startBlock: () -> Void = { [weak self] in
             guard let self else { return }
             self.sessionQueue.async {
-                self.startSessionLocked(requiredDuration: requiredDuration)
+                self.startSessionLocked()
             }
         }
 
@@ -120,11 +177,11 @@ public final class CameraCaptureService: NSObject, CameraControlling, AVCaptureV
                 if granted {
                     startBlock()
                 } else {
-                    self?.reportError("Camera permission denied. Enable Camera in System Settings or press Dismiss.")
+                    self?.reportError("Camera permission denied. Enable Camera in Settings or press Dismiss.")
                 }
             }
         case .denied:
-            reportError("Camera permission denied. Enable Camera in System Settings or press Dismiss.")
+            reportError("Camera permission denied. Enable Camera in Settings or press Dismiss.")
         case .unavailable:
             reportError("No camera detected. Press Dismiss to drain.")
         }
@@ -150,21 +207,23 @@ public final class CameraCaptureService: NSObject, CameraControlling, AVCaptureV
         stateLock.lock()
         if case .presenceCheck(_, let completion) = mode {
             callback = completion
-            mode = .idle
-            isRunning = false
+            mode = found ? .warmingUp : .idle
+            isRunning = found
         }
         stateLock.unlock()
 
         guard let completion = callback else { return }
 
-        sessionQueue.async { [weak self] in
-            guard let self else { return }
-            self.stateLock.lock()
-            let stillIdle: Bool
-            if case .idle = self.mode { stillIdle = true } else { stillIdle = false }
-            self.stateLock.unlock()
-            if stillIdle && self.session.isRunning {
-                self.session.stopRunning()
+        if !found {
+            sessionQueue.async { [weak self] in
+                guard let self else { return }
+                self.stateLock.lock()
+                let stillIdle: Bool
+                if case .idle = self.mode { stillIdle = true } else { stillIdle = false }
+                self.stateLock.unlock()
+                if stillIdle && self.session.isRunning {
+                    self.session.stopRunning()
+                }
             }
         }
 
@@ -173,31 +232,13 @@ public final class CameraCaptureService: NSObject, CameraControlling, AVCaptureV
         }
     }
 
-    private func startSessionLocked(requiredDuration: Double) {
+    private func startSessionLocked() {
         stateLock.lock()
         let shouldRun = isRunning
         stateLock.unlock()
         guard shouldRun else { return }
 
-        if clipClassifier == nil {
-            do {
-                clipClassifier = try MobileCLIPDrinkClassifier()
-            } catch {
-                reportError("MobileCLIP2 model failed to load: \(error)")
-                return
-            }
-        } else {
-            clipClassifier?.reset()
-        }
-
-        clipTracker = CLIPDrinkSessionTracker(
-            config: CLIPDrinkTrackerConfig(
-                threshold: 0.55,
-                requiredDuration: max(0.8, requiredDuration),
-                absenceAutoDrainSeconds: 60.0
-            )
-        )
-
+        // Start camera preview immediately without ever blocking on CoreML load
         if !isConfigured {
             guard configureSession() else { return }
             isConfigured = true
@@ -247,17 +288,21 @@ public final class CameraCaptureService: NSObject, CameraControlling, AVCaptureV
         let activeMode = mode
         let busy = isProcessingFrame
         let handler = updateHandler
+        let classifier = clipClassifier
+        let tracker = clipTracker
         if busy || (now - lastProcessedTime) < minFrameInterval {
             stateLock.unlock()
             return
         }
-        if case .idle = activeMode {
+        switch activeMode {
+        case .idle, .warmingUp:
             stateLock.unlock()
             return
+        case .presenceCheck, .drinkDetection:
+            isProcessingFrame = true
+            lastProcessedTime = now
+            stateLock.unlock()
         }
-        isProcessingFrame = true
-        lastProcessedTime = now
-        stateLock.unlock()
 
         defer {
             stateLock.lock()
@@ -268,7 +313,7 @@ public final class CameraCaptureService: NSObject, CameraControlling, AVCaptureV
         guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
 
         switch activeMode {
-        case .idle:
+        case .idle, .warmingUp:
             return
 
         case .presenceCheck(let deadline, _):
@@ -282,7 +327,7 @@ public final class CameraCaptureService: NSObject, CameraControlling, AVCaptureV
             }
 
         case .drinkDetection:
-            guard let classifier = clipClassifier, let tracker = clipTracker else { return }
+            guard let classifier, let tracker else { return }
             if let classification = try? classifier.classify(
                 pixelBuffer: pixelBuffer,
                 timestamp: now,

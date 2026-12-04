@@ -239,49 +239,59 @@ fragment float4 waterFragment(
     float foamNoise = 0.5 + 0.5 * sin(uv.x * 95.0 + u.time * 6.5 + normal.x * 5.0);
     float foamBand = exp(-depth * 32.0) * (0.35 + 0.65 * foamNoise) * (0.45 + 0.55 * clamp(u.turbulence, 0.0, 1.2));
 
-    // Pronounced concentric confirmation ripple emanating from center camera circle
+    // Pronounced 3D triple-ring confirmation shockwave ripple emanating from center camera circle
     float2 rippleDeltaOffset = float2(0.0);
     float rippleHighlight = 0.0;
+    float rippleTrough = 0.0;
     float rippleGlow = 0.0;
     if (u.rippleProgress > 0.001 && u.rippleProgress < 1.0) {
         float rp = clamp(u.rippleProgress, 0.0, 1.0);
-        float easedP = 1.0 - pow(1.0 - rp, 2.3);
+        float easedP = 1.0 - pow(1.0 - rp, 2.0);
         float2 origin = u.rippleParams.xy;
         float2 diff = uv - origin;
         float2 metricDiff = float2(diff.x * u.aspectRatio, diff.y);
         float dist = length(metricDiff);
         float2 radialDir = dist > 0.0001 ? (metricDiff / dist) : float2(0.0, 1.0);
 
-        float maxRadius = length(float2(u.aspectRatio * 0.55, 0.55)) + 0.25;
-        float frontRadius = mix(0.15, maxRadius, easedP);
-        float trailRadius = mix(0.11, maxRadius * 0.82, easedP);
+        float maxRadius = length(float2(u.aspectRatio * 0.56, 0.56)) + 0.30;
+        float r1 = mix(0.15, maxRadius, easedP);
+        float r2 = mix(0.12, maxRadius * 0.78, easedP);
+        float r3 = mix(0.10, maxRadius * 0.56, easedP);
 
-        float d1 = dist - frontRadius;
-        float env1 = exp(-(d1 * d1) / (2.0 * 0.062 * 0.062));
-        float wave1 = sin(d1 * 48.0) * env1;
-        float crest1 = pow(max(0.0, cos(d1 * 24.0)), 2.0) * env1;
+        float d1 = dist - r1;
+        float env1 = exp(-(d1 * d1) / (2.0 * 0.070 * 0.070));
+        float wave1 = sin(d1 * 38.0) * env1;
+        float crest1 = smoothstep(0.15, 0.95, cos(d1 * 22.0)) * env1;
+        float trough1 = smoothstep(0.15, 0.95, -cos(d1 * 22.0 + 0.9)) * env1;
 
-        float d2 = dist - trailRadius;
-        float env2 = exp(-(d2 * d2) / (2.0 * 0.055 * 0.055));
-        float wave2 = sin(d2 * 58.0 + 1.2) * env2 * 0.72;
-        float crest2 = pow(max(0.0, cos(d2 * 28.0)), 2.0) * env2 * 0.65;
+        float d2 = dist - r2;
+        float env2 = exp(-(d2 * d2) / (2.0 * 0.058 * 0.058));
+        float wave2 = sin(d2 * 46.0 + 0.8) * env2 * 0.80;
+        float crest2 = smoothstep(0.20, 0.95, cos(d2 * 26.0)) * env2 * 0.78;
+        float trough2 = smoothstep(0.20, 0.95, -cos(d2 * 26.0 + 0.9)) * env2 * 0.70;
 
-        float fade = (1.0 - smoothstep(0.55, 1.0, rp)) * smoothstep(0.0, 0.06, rp) * u.rippleParams.z;
-        float combinedWave = (wave1 + wave2) * fade;
-        rippleDeltaOffset = float2(radialDir.x / max(u.aspectRatio, 0.1), radialDir.y) * combinedWave * 0.072;
-        rippleHighlight = clamp((crest1 + crest2) * fade, 0.0, 1.0);
-        rippleGlow = clamp((env1 * 0.85 + env2 * 0.55) * fade, 0.0, 1.0);
+        float d3 = dist - r3;
+        float env3 = exp(-(d3 * d3) / (2.0 * 0.048 * 0.048));
+        float wave3 = sin(d3 * 56.0 + 1.5) * env3 * 0.58;
+        float crest3 = smoothstep(0.25, 0.95, cos(d3 * 30.0)) * env3 * 0.55;
+
+        float fade = (1.0 - smoothstep(0.68, 1.0, rp)) * smoothstep(0.0, 0.05, rp) * u.rippleParams.z;
+        float combinedWave = (wave1 + wave2 + wave3) * fade;
+        rippleDeltaOffset = float2(radialDir.x / max(u.aspectRatio, 0.1), radialDir.y) * combinedWave * 0.135;
+        rippleHighlight = clamp((crest1 + crest2 + crest3) * fade, 0.0, 1.0);
+        rippleTrough = clamp((trough1 + trough2) * fade, 0.0, 1.0);
+        rippleGlow = clamp((env1 * 0.95 + env2 * 0.70 + env3 * 0.45) * fade, 0.0, 1.0);
     }
 
     if (u.hasBackdrop != 0) {
         // Snell-inspired refraction with subtle RGB chromatic dispersion + shockwave distortion
         float refractAmp = (0.015 + 0.016 * surfaceProximity) * u.refractionStrength;
         float2 refractOffset = float2(normal.x / max(u.aspectRatio, 0.1), normal.y) * refractAmp + rippleDeltaOffset;
-        float dispScale = 1.0 + rippleGlow * 0.9;
+        float dispScale = 1.0 + rippleGlow * 1.45;
 
-        float2 uvR = clamp(uv + refractOffset * (1.0 + 0.12 * dispScale), 0.001, 0.999);
+        float2 uvR = clamp(uv + refractOffset * (1.0 + 0.14 * dispScale), 0.001, 0.999);
         float2 uvG = clamp(uv + refractOffset,                           0.001, 0.999);
-        float2 uvB = clamp(uv + refractOffset * (1.0 - 0.12 * dispScale), 0.001, 0.999);
+        float2 uvB = clamp(uv + refractOffset * (1.0 - 0.14 * dispScale), 0.001, 0.999);
 
         float3 refracted = float3(
             sceneTex.sample(s, uvR).r,
@@ -308,11 +318,12 @@ fragment float4 waterFragment(
             underwater = mix(underwater, reflected * float3(0.84, 0.96, 1.05), fresnel);
         }
 
-        // Add caustics, bubbles, foam, specular meniscus, and emerald-aqua confirmation ripple sheen
+        // 3D wave-trough shadowing + bright crest highlight so ripple pops over any window content
+        underwater *= (1.0 - rippleTrough * 0.42);
         underwater += float3(0.45, 0.85, 0.98) * caustics * causticMask * 0.32;
         underwater += float3(0.82, 0.96, 1.0) * bubbles * 0.42;
-        underwater += float3(0.28, 0.95, 0.72) * rippleGlow * 0.24;
-        underwater = mix(underwater, float3(0.92, 1.0, 0.97), clamp(rippleHighlight * 0.68, 0.0, 0.78));
+        underwater += float3(0.24, 0.98, 0.76) * rippleGlow * 0.34;
+        underwater = mix(underwater, float3(0.92, 1.0, 0.97), clamp(rippleHighlight * 0.84, 0.0, 0.90));
         underwater = mix(underwater, float3(0.92, 0.98, 1.0), clamp(foamBand * 0.55 + crestLine * 0.78, 0.0, 0.92));
 
         // Subtle vignette for aquatic depth
@@ -321,13 +332,14 @@ fragment float4 waterFragment(
     } else {
         // Permissionless translucent overlay mode (shows real macOS desktop through alpha)
         float3 bodyColor = mix(u.shallowTint.rgb, u.deepTint.rgb, clamp(depth * 1.3, 0.0, 1.0));
+        bodyColor *= (1.0 - rippleTrough * 0.38);
         bodyColor += float3(0.42, 0.86, 1.0) * caustics * causticMask * 0.48;
         bodyColor += float3(0.85, 0.97, 1.0) * bubbles * 0.55;
-        bodyColor += float3(0.30, 0.96, 0.74) * rippleGlow * 0.35;
-        bodyColor = mix(bodyColor, float3(0.95, 1.0, 0.98), clamp(rippleHighlight * 0.75, 0.0, 0.85));
+        bodyColor += float3(0.26, 0.98, 0.78) * rippleGlow * 0.46;
+        bodyColor = mix(bodyColor, float3(0.95, 1.0, 0.98), clamp(rippleHighlight * 0.88, 0.0, 0.94));
         bodyColor = mix(bodyColor, float3(0.94, 0.99, 1.0), clamp(foamBand * 0.6 + crestLine * 0.85, 0.0, 0.95));
 
-        float baseAlpha = clamp(0.36 + depth * 0.28 + crestLine * 0.35 + foamBand * 0.22 + rippleHighlight * 0.28, 0.0, 0.84);
+        float baseAlpha = clamp(0.36 + depth * 0.28 + crestLine * 0.35 + foamBand * 0.22 + rippleHighlight * 0.40 + rippleTrough * 0.16, 0.0, 0.90);
         return float4(clamp(bodyColor, 0.0, 1.0), baseAlpha * u.overlayOpacity);
     }
 }

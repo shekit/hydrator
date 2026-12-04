@@ -53,69 +53,70 @@ private struct BubbleSeed {
     let delay: Double
 }
 
-private struct ConfirmationBubbleBurst: View {
+private struct FullScreenBubbleExplosion: View {
     let progress: Double
     let baseRadius: CGFloat
 
-    private static let seeds: [BubbleSeed] = (0..<34).map { i in
-        let baseAngle = (Double(i) / 34.0) * Double.pi * 2.0
-        let jitter = sin(Double(i) * 12.9898) * 0.14
-        let speed = 78.0 + abs(sin(Double(i) * 4.31)) * 98.0
-        let radius = 3.5 + abs(cos(Double(i) * 7.13)) * 8.5
-        let lift = 18.0 + abs(sin(Double(i) * 2.71)) * 42.0
-        let delay = Double(i % 5) * 0.03
-        return BubbleSeed(angle: baseAngle + jitter, speed: speed, radius: radius, lift: lift, delay: delay)
+    private static let seeds: [BubbleSeed] = (0..<68).map { i in
+        let golden = Double(i) * 2.399963229728653
+        let speed = 130.0 + abs(sin(Double(i) * 4.31)) * 520.0
+        let radius = 4.0 + abs(cos(Double(i) * 7.13)) * 13.0
+        let lift = 28.0 + abs(sin(Double(i) * 2.71)) * 95.0
+        let delay = Double(i % 7) * 0.025
+        return BubbleSeed(angle: golden, speed: speed, radius: radius, lift: lift, delay: delay)
     }
 
     var body: some View {
         Canvas { ctx, size in
             guard progress > 0.001 else { return }
-            let center = CGPoint(x: size.width * 0.5, y: size.height * 0.5)
-            let eased = 1.0 - pow(1.0 - min(max(progress, 0.0), 1.0), 2.4)
+            let center = CGPoint(x: size.width * 0.5, y: size.height * 0.5 - 18)
+            let maxSpan = hypot(size.width * 0.5, size.height * 0.5)
+            let p = min(max(progress, 0.0), 1.0)
+            let eased = 1.0 - pow(1.0 - p, 2.0)
 
-            // Crisp expanding ring ripple right off the circle edge
-            let ringAlpha = max(0.0, (1.0 - progress) * 0.85)
-            let ringR1 = baseRadius + CGFloat(eased) * 125.0
-            let ringRect1 = CGRect(x: center.x - ringR1, y: center.y - ringR1, width: ringR1 * 2, height: ringR1 * 2)
-            ctx.stroke(
-                Path(ellipseIn: ringRect1),
-                with: .color(Color(red: 0.30, green: 0.96, blue: 0.72).opacity(ringAlpha)),
-                lineWidth: max(1.0, CGFloat(1.0 - progress) * 6.5)
-            )
+            // Three bold full-screen concentric ripple rings synced with the Metal water shockwave
+            let ringConfigs: [(scale: CGFloat, width: CGFloat, alpha: Double, color: Color)] = [
+                (1.02, 10.0, 0.85, Color(red: 0.35, green: 1.0, blue: 0.78)),
+                (0.78, 7.0,  0.72, Color.white),
+                (0.56, 4.5,  0.55, Color(red: 0.55, green: 0.96, blue: 1.0))
+            ]
 
-            let ringR2 = baseRadius + CGFloat(eased) * 78.0
-            let ringRect2 = CGRect(x: center.x - ringR2, y: center.y - ringR2, width: ringR2 * 2, height: ringR2 * 2)
-            ctx.stroke(
-                Path(ellipseIn: ringRect2),
-                with: .color(Color.white.opacity(ringAlpha * 0.72)),
-                lineWidth: max(0.8, CGFloat(1.0 - progress) * 3.5)
-            )
+            for cfg in ringConfigs {
+                let r = baseRadius + CGFloat(eased) * (maxSpan - baseRadius) * cfg.scale
+                let fade = max(0.0, (1.0 - pow(p, 1.35)) * cfg.alpha)
+                let rect = CGRect(x: center.x - r, y: center.y - r, width: r * 2, height: r * 2)
+                ctx.stroke(
+                    Path(ellipseIn: rect),
+                    with: .color(cfg.color.opacity(fade)),
+                    lineWidth: max(1.2, CGFloat(1.0 - p * 0.7) * cfg.width)
+                )
+            }
 
-            // Radial translucent bubbles emanating from the circle circumference
+            // 68 unclipped glossy bubbles bursting across the full display
             for b in Self.seeds {
-                let t = max(0.0, min(1.0, (progress - b.delay) / max(0.2, 1.0 - b.delay)))
+                let t = max(0.0, min(1.0, (p - b.delay) / max(0.2, 1.0 - b.delay)))
                 guard t > 0.0 else { continue }
-                let move = 1.0 - pow(1.0 - t, 2.2)
+                let move = 1.0 - pow(1.0 - t, 2.1)
                 let dist = Double(baseRadius) + move * b.speed
                 let x = center.x + CGFloat(cos(b.angle) * dist)
                 let y = center.y + CGFloat(sin(b.angle) * dist - move * b.lift)
-                let r = CGFloat(b.radius * (0.65 + 0.5 * sin(t * Double.pi)))
-                let alpha = (1.0 - pow(t, 1.6)) * 0.92
+                let r = CGFloat(b.radius * (0.65 + 0.55 * sin(t * Double.pi)))
+                let alpha = (1.0 - pow(t, 1.5)) * 0.92
 
                 let bubbleRect = CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2)
                 ctx.fill(
                     Path(ellipseIn: bubbleRect),
-                    with: .color(Color(red: 0.45, green: 0.98, blue: 0.80).opacity(alpha * 0.28))
+                    with: .color(Color(red: 0.48, green: 0.99, blue: 0.84).opacity(alpha * 0.28))
                 )
                 ctx.stroke(
                     Path(ellipseIn: bubbleRect),
-                    with: .color(Color.white.opacity(alpha * 0.85)),
-                    lineWidth: 1.3
+                    with: .color(Color.white.opacity(alpha * 0.88)),
+                    lineWidth: 1.5
                 )
-                let glintR = max(1.2, r * 0.28)
+                let glintR = max(1.4, r * 0.28)
                 let glintRect = CGRect(
-                    x: x - r * 0.42 - glintR * 0.5,
-                    y: y - r * 0.42 - glintR * 0.5,
+                    x: x - r * 0.40 - glintR * 0.5,
+                    y: y - r * 0.40 - glintR * 0.5,
                     width: glintR * 2,
                     height: glintR * 2
                 )
@@ -126,7 +127,7 @@ private struct ConfirmationBubbleBurst: View {
     }
 }
 
-struct CenterCameraHUDView: View {
+struct FullScreenCenterCameraHUDView: View {
     @ObservedObject var model: CameraHUDViewModel
     let session: AVCaptureSession
 
@@ -150,7 +151,7 @@ struct CenterCameraHUDView: View {
 
     private var haloColor: Color {
         if model.isConfirmed {
-            return Color(red: 0.16, green: 0.88, blue: 0.48).opacity(0.65)
+            return Color(red: 0.16, green: 0.88, blue: 0.48).opacity(0.75)
         }
         if isSipping {
             return Color(red: 0.18, green: 0.86, blue: 1.0).opacity(0.45)
@@ -158,12 +159,18 @@ struct CenterCameraHUDView: View {
         return Color.black.opacity(0.35)
     }
 
-    var body: some View {
-        VStack(spacing: 16) {
-            ZStack {
-                ConfirmationBubbleBurst(progress: model.confirmProgress, baseRadius: 140)
-                    .frame(width: 560, height: 560)
+    private var circleFadeOut: Double {
+        guard model.isConfirmed else { return 1.0 }
+        return max(0.0, 1.0 - max(0.0, (model.confirmProgress - 0.72) / 0.28))
+    }
 
+    var body: some View {
+        ZStack {
+            // Full-screen unclipped bubble explosion & expanding ripple rings
+            FullScreenBubbleExplosion(progress: model.confirmProgress, baseRadius: 140)
+                .ignoresSafeArea()
+
+            VStack(spacing: 18) {
                 ZStack {
                     if model.errorMessage == nil {
                         CameraPreviewRepresentable(session: session)
@@ -182,7 +189,7 @@ struct CenterCameraHUDView: View {
 
                     if model.isConfirmed {
                         Circle()
-                            .fill(Color(red: 0.12, green: 0.78, blue: 0.42).opacity(0.32))
+                            .fill(Color(red: 0.12, green: 0.78, blue: 0.42).opacity(0.34))
                             .frame(width: 256, height: 256)
                             .overlay(
                                 Image(systemName: "checkmark")
@@ -204,47 +211,45 @@ struct CenterCameraHUDView: View {
                         .frame(width: 278, height: 278)
                         .animation(.easeOut(duration: 0.12), value: progress)
                 }
-                .shadow(color: haloColor, radius: model.isConfirmed ? 40 : 24)
-                .scaleEffect(model.isConfirmed ? 1.04 : 1.0)
+                .shadow(color: haloColor, radius: model.isConfirmed ? 44 : 24)
+                .scaleEffect(model.isConfirmed ? 1.05 : 1.0)
                 .animation(.spring(response: 0.3, dampingFraction: 0.65), value: model.isConfirmed)
-            }
-            .frame(width: 560, height: 340)
 
-            // Minimal cue below circle: drink cup icon while waiting, large minimal percentage while sipping
-            ZStack {
-                if let err = model.errorMessage {
-                    Text(err)
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(.white)
-                        .multilineTextAlignment(.center)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 6)
-                        .background(Color.black.opacity(0.55), in: Capsule())
-                } else if model.isConfirmed {
-                    Color.clear.frame(height: 52)
-                } else if isSipping {
-                    Text("\(Int((progress * 100).rounded()))%")
-                        .font(.system(size: 48, weight: .light, design: .rounded))
-                        .monospacedDigit()
-                        .foregroundStyle(.white)
-                        .shadow(color: Color.black.opacity(0.45), radius: 10, y: 2)
-                } else if let snap = model.snapshot, !snap.faceDetected && snap.absentSeconds >= 5.0 {
-                    let left = max(0, Int((60.0 - snap.absentSeconds).rounded(.up)))
-                    Text("\(left)s")
-                        .font(.system(size: 22, weight: .light, design: .monospaced))
-                        .foregroundStyle(.white.opacity(0.75))
-                        .shadow(color: Color.black.opacity(0.4), radius: 6)
-                } else {
-                    Image(systemName: "cup.and.saucer.fill")
-                        .font(.system(size: 36, weight: .light))
-                        .foregroundStyle(.white.opacity(0.92))
-                        .shadow(color: Color.black.opacity(0.4), radius: 10, y: 2)
+                ZStack {
+                    if let err = model.errorMessage {
+                        Text(err)
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(.white)
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 6)
+                            .background(Color.black.opacity(0.55), in: Capsule())
+                    } else if model.isConfirmed {
+                        Color.clear.frame(height: 52)
+                    } else if isSipping {
+                        Text("\(Int((progress * 100).rounded()))%")
+                            .font(.system(size: 48, weight: .light, design: .rounded))
+                            .monospacedDigit()
+                            .foregroundStyle(.white)
+                            .shadow(color: Color.black.opacity(0.45), radius: 10, y: 2)
+                    } else if let snap = model.snapshot, !snap.faceDetected && snap.absentSeconds >= 5.0 {
+                        let left = max(0, Int((60.0 - snap.absentSeconds).rounded(.up)))
+                        Text("\(left)s")
+                            .font(.system(size: 22, weight: .light, design: .monospaced))
+                            .foregroundStyle(.white.opacity(0.75))
+                            .shadow(color: Color.black.opacity(0.4), radius: 6)
+                    } else {
+                        Image(systemName: "cup.and.saucer.fill")
+                            .font(.system(size: 36, weight: .light))
+                            .foregroundStyle(.white.opacity(0.92))
+                            .shadow(color: Color.black.opacity(0.4), radius: 10, y: 2)
+                    }
                 }
+                .frame(height: 56)
             }
-            .frame(height: 56)
+            .offset(y: 16)
+            .opacity(circleFadeOut)
         }
-        .frame(width: 560, height: 430)
-        .opacity(model.isConfirmed ? max(0.0, 1.0 - max(0.0, (model.confirmProgress - 0.72) / 0.28)) : 1.0)
     }
 }
 
@@ -277,16 +282,20 @@ struct BottomDismissPillView: View {
 
 final class CameraHUDPanelController {
     let viewModel = CameraHUDViewModel()
-    private let centerPanel: NSPanel
+    private let fullScreenPanel: NSPanel
+    private let fullScreenHost: NSHostingView<FullScreenCenterCameraHUDView>
     private let dismissPanel: NSPanel
 
     init(session: AVCaptureSession, onDismiss: @escaping () -> Void) {
-        let hudView = CenterCameraHUDView(model: viewModel, session: session)
-        let centerHost = NSHostingView(rootView: hudView)
-        centerHost.frame = NSRect(x: 0, y: 0, width: 560, height: 430)
+        let initialFrame = NSScreen.screens.first?.frame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+        let hudView = FullScreenCenterCameraHUDView(model: viewModel, session: session)
+        let host = NSHostingView(rootView: hudView)
+        host.frame = NSRect(origin: .zero, size: initialFrame.size)
+        host.autoresizingMask = [.width, .height]
+        self.fullScreenHost = host
 
         let cPanel = NSPanel(
-            contentRect: centerHost.frame,
+            contentRect: initialFrame,
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: false
@@ -297,9 +306,9 @@ final class CameraHUDPanelController {
         cPanel.backgroundColor = .clear
         cPanel.hasShadow = false
         cPanel.ignoresMouseEvents = true
-        cPanel.contentView = centerHost
+        cPanel.contentView = host
         cPanel.isReleasedWhenClosed = false
-        self.centerPanel = cPanel
+        self.fullScreenPanel = cPanel
 
         let dismissHost = NSHostingView(rootView: BottomDismissPillView(onDismiss: onDismiss))
         dismissHost.frame = NSRect(x: 0, y: 0, width: 170, height: 38)
@@ -310,7 +319,7 @@ final class CameraHUDPanelController {
             backing: .buffered,
             defer: false
         )
-        dPanel.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.screenSaverWindow)) + 2)
+        dPanel.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.screenSaverWindow)) + 3)
         dPanel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
         dPanel.isOpaque = false
         dPanel.backgroundColor = .clear
@@ -324,7 +333,7 @@ final class CameraHUDPanelController {
         viewModel.isConfirmed = false
         viewModel.confirmProgress = 0.0
         positionOnPrimaryScreen()
-        centerPanel.orderFrontRegardless()
+        fullScreenPanel.orderFrontRegardless()
         dismissPanel.orderFrontRegardless()
     }
 
@@ -335,7 +344,7 @@ final class CameraHUDPanelController {
     }
 
     func hide() {
-        centerPanel.orderOut(nil)
+        fullScreenPanel.orderOut(nil)
         dismissPanel.orderOut(nil)
         viewModel.snapshot = nil
         viewModel.errorMessage = nil
@@ -346,12 +355,8 @@ final class CameraHUDPanelController {
     private func positionOnPrimaryScreen() {
         guard let screen = NSScreen.screens.first else { return }
         let frame = screen.frame
-
-        let cSize = centerPanel.frame.size
-        centerPanel.setFrameOrigin(NSPoint(
-            x: frame.midX - cSize.width * 0.5,
-            y: frame.midY - cSize.height * 0.5 - 12
-        ))
+        fullScreenPanel.setFrame(frame, display: false)
+        fullScreenHost.frame = NSRect(origin: .zero, size: frame.size)
 
         let dSize = dismissPanel.frame.size
         dismissPanel.setFrameOrigin(NSPoint(

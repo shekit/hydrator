@@ -7,9 +7,14 @@ import XCTest
 
 private final class MockCameraController: CameraControlling {
     private(set) var isRunning: Bool = false
+    private(set) var warmUpCount: Int = 0
     private(set) var startCount: Int = 0
     private(set) var stopCount: Int = 0
     private var handler: ((DrinkTrackingSnapshot) -> Void)?
+
+    func warmUpPreview() {
+        warmUpCount += 1
+    }
 
     func startDetection(requiredDuration: Double, onUpdate: @escaping (DrinkTrackingSnapshot) -> Void) {
         isRunning = true
@@ -120,7 +125,8 @@ final class AppCoreLifecycleTests: XCTestCase {
 
         controller.triggerReminder(demoMode: false)
         XCTAssertEqual(controller.state, .filling(demoMode: false))
-        XCTAssertFalse(camera.isRunning, "Camera must remain off until screens finish filling")
+        XCTAssertEqual(camera.warmUpCount, 1, "Camera preview warms up during water rise for instant display")
+        XCTAssertFalse(camera.isRunning, "Detection loop starts once screens finish filling")
 
         // Advance through fill duration
         for _ in 0..<200 {

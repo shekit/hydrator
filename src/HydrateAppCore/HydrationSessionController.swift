@@ -13,8 +13,13 @@ public enum HydrationSessionState: Equatable, Sendable {
 
 public protocol CameraControlling: AnyObject {
     var isRunning: Bool { get }
+    func warmUpPreview()
     func startDetection(requiredDuration: Double, onUpdate: @escaping (DrinkTrackingSnapshot) -> Void)
     func stopDetection()
+}
+
+public extension CameraControlling {
+    func warmUpPreview() {}
 }
 
 public final class HydrationSessionController {
@@ -42,7 +47,7 @@ public final class HydrationSessionController {
         settingsStore: HydrationSettingsStore = HydrationSettingsStore(),
         cameraController: CameraControlling? = nil,
         demoHoldDuration: Double = 2.0,
-        confirmationDuration: Double = 1.0,
+        confirmationDuration: Double = 1.35,
         absenceSnoozeSeconds: Double = 120.0
     ) {
         self.settingsStore = settingsStore
@@ -86,6 +91,10 @@ public final class HydrationSessionController {
         confirmElapsed = 0.0
         onDrinkProgressChanged?(nil)
         timeline.startFill()
+        if !demoMode {
+            // Warm up camera sensor during the ~2s water rise so video is live on frame 1 when circle appears
+            cameraController?.warmUpPreview()
+        }
         transition(to: .filling(demoMode: demoMode))
     }
 

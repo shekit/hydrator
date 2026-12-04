@@ -40,6 +40,7 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
         overlayManager = OverlayWindowManager(renderer: renderer)
         captureService = ScreenCaptureService(renderer: renderer)
         cameraService = CameraCaptureService()
+        cameraService.preloadModel()
         sessionController = HydrationSessionController(
             displays: displays,
             settingsStore: HydrationSettingsStore(),
