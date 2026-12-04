@@ -1,5 +1,13 @@
 # HydrateMac — Project Progress
 
+## 2026-12-03 — Water, Burst & Ripple Quality + Sound Effects (branch `water-quality-sound`)
+- `ef275fa`, `eea884f`: Rebuilt the water shader (caustics projected from the refracting wave field, light shafts, foam, spray, lens bubbles), replaced the SwiftUI burst with a GPU bubble burst that spans linked displays, and replaced the neon rings with dispersive wave packets. Session timings, uniforms and states are unchanged.
+- Burst origin moved up 11 pt to match the camera circle. Transient textures are cached per size (two displays of different sizes reallocated every frame before) and released when idle.
+- `8bd14be`: Added synthesized fill, ambience, burst and drain sounds with a Sound Effects toggle (default on; settings saved earlier load unchanged).
+- Verified: 27/27 tests, `HYGIENE OK`, Metal API + GPU validation clean, release build of `HydrateApp` in `.harness/`.
+- GPU time on M2 Max at 3024x1964: calm 1.1–1.5 ms (was 0.7), burst peak 3.4–5.0 ms (was 0.8).
+- Not done: live run on real displays and listening test; `dist/` was not rebuilt because the app was running.
+
 ## 2026-12-03 — Phase 3 Complete (Native macOS App, Live ScreenCaptureKit, Camera HUD & `.app` Bundle)
 - `fec7c04` (`P3.1`): Implemented `ScreenCaptureGeometry` (top-left → bottom-up normalization, own-app & system chrome exclusion, back-to-front ordering) and `ScreenCaptureService`.
 - `4f93720` (`P3.2`): Implemented on-demand `CameraCaptureService` (activates only while full, stops on confirmation/dismiss) and floating frosted-glass `CameraHUDPanel` with live mirrored webcam PiP, progress ring, and Dismiss button.
