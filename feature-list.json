@@ -1,0 +1,131 @@
+{
+  "project": "HydrateMac",
+  "architecture": "brief.md",
+  "rules": [
+    "Every feature starts as \"failing\".",
+    "Run scripts/evaluate.sh <PHASE> at most once per phase; record the report path (and post-review fix commit if any) in \"evidence\".",
+    "Never remove or weaken a verification line."
+  ],
+  "phases": [
+    {
+      "id": "P1",
+      "name": "Multi-Screen Cascading Engine, Buoyancy Physics & Metal Water Shader",
+      "outcome": "Offscreen Metal renders and unit tests prove linked multi-screen fill/drain, realistic wave refraction/caustics/reflections, and per-window buoyant bobbing and tilting.",
+      "contract": "harness/contracts/P1.md",
+      "features": [
+        {
+          "id": "P1.1",
+          "name": "Linked Multi-Screen Topology & Cascade Timeline",
+          "description": "Compute linked display traversal order from physical screen frames and drive fast cascading fill and reverse drain.",
+          "verification": [
+            "DisplayTopology orders single, horizontal, vertical, and L-shaped multi-display layouts by shared-edge adjacency starting from primary display",
+            "CascadeTimeline fills screens sequentially with smooth overlap within ~2.5s and drains in reverse order within ~1.5s"
+          ],
+          "risk": "low",
+          "status": "failing",
+          "evidence": null
+        },
+        {
+          "id": "P1.2",
+          "name": "WaveField & Per-Window Buoyancy Physics",
+          "description": "Analytic multi-octave wave height/slope field driving smooth buoyant bobbing, wave-slope tilting, lateral drift, and drain restoration.",
+          "verification": [
+            "Windows remain stationary before water reaches their bottom edge and lift/tilt once submerged",
+            "Windows stay within safe tilt/displacement bounds and settle back to zero offset and rotation as water drains"
+          ],
+          "risk": "medium",
+          "status": "failing",
+          "evidence": null
+        },
+        {
+          "id": "P1.3",
+          "name": "Metal Realistic Water Shader & Floating Window Compositor",
+          "description": "Metal shader and renderer with live-backdrop refraction, chromatic dispersion, caustics, Fresnel reflections, foam, bubbles, and floating window rendering.",
+          "verification": [
+            "Metal shaders compile cleanly and render offscreen frames at fill levels 0.0, 0.5, and 1.0 without GPU errors",
+            "Rendered output demonstrates desktop refraction distortion, depth water tinting, surface highlights, and transformed floating window compositing"
+          ],
+          "risk": "high",
+          "status": "failing",
+          "evidence": null
+        }
+      ]
+    },
+    {
+      "id": "P2",
+      "name": "On-Device Drinking Detection (CoreML YOLO11n + Apple Vision)",
+      "outcome": "CoreML YOLO11n bottle/cup detector and Vision pose fusion confirm sustained drinking (~1.5s) even under temporary face occlusion.",
+      "contract": "harness/contracts/P2.md",
+      "features": [
+        {
+          "id": "P2.1",
+          "name": "CoreML YOLO11n Bottle & Cup Detector",
+          "description": "Export/bundle on-device CoreML YOLO11n model and Swift BottleDetector filtering bottle, cup, and wine glass detections.",
+          "verification": [
+            "CoreML model loads cleanly on Apple Silicon and runs inference on a test image via Vision VNCoreMLRequest",
+            "BottleDetector filters COCO drinkware classes (bottle, cup, wine glass) above confidence threshold with normalized coordinates"
+          ],
+          "risk": "medium",
+          "status": "failing",
+          "evidence": null
+        },
+        {
+          "id": "P2.2",
+          "name": "Occlusion-Resilient Drinking State Machine & Vision Fusion",
+          "description": "Fuse CoreML bottle/cup detections with Vision body/hand pose and mouth-zone memory to confirm sustained drinking.",
+          "verification": [
+            "Holding a bottle away from the face does not accumulate drinking progress",
+            "Holding a bottle at the mouth zone for >=1.5s (including brief <=0.4s face occlusion) transitions to confirmed and triggers drain"
+          ],
+          "risk": "medium",
+          "status": "failing",
+          "evidence": null
+        }
+      ]
+    },
+    {
+      "id": "P3",
+      "name": "Native macOS Menu Bar App, ScreenCaptureKit Capture, Camera HUD & Bundle",
+      "outcome": "Standalone dist/HydrateMac.app runs in the menu bar, triggers fast cascading multi-screen water with refraction and floating windows, activates camera for drinking detection, and auto-drains.",
+      "contract": "harness/contracts/P3.md",
+      "features": [
+        {
+          "id": "P3.1",
+          "name": "ScreenCaptureKit Backdrop & Per-Window Capture Service",
+          "description": "Capture live desktop backdrop and individual visible SCWindow textures excluding HydrateMac overlays, with permissionless fallback.",
+          "verification": [
+            "ScreenCaptureService excludes own-app windows and normalizes window bounds to each display's local coordinates",
+            "Gracefully falls back to translucent water rendering when Screen Recording permission is unavailable"
+          ],
+          "risk": "high",
+          "status": "failing",
+          "evidence": null
+        },
+        {
+          "id": "P3.2",
+          "name": "On-Demand Camera Service & Floating Progress HUD",
+          "description": "Start AVCaptureSession only while overlay is full, show live PiP preview with progress ring and emergency dismiss hotkey.",
+          "verification": [
+            "Camera session stays stopped during idle timer and stops immediately on drink confirmation or emergency dismiss",
+            "Emergency dismiss hotkey and hold-to-dismiss control reliably trigger fast drain"
+          ],
+          "risk": "medium",
+          "status": "failing",
+          "evidence": null
+        },
+        {
+          "id": "P3.3",
+          "name": "OverlayWindowManager, Menu Bar UI, Timer & .app Packaging",
+          "description": "Multi-screen NSWindow manager, menu-bar popover with timer/demo controls, isolated settings store, and build-app.sh bundler.",
+          "verification": [
+            "scripts/build-app.sh builds, packages, and ad-hoc signs dist/HydrateMac.app with Info.plist, compiled Metal library, and CoreML model",
+            "HydrationController state machine and isolated settings store pass full lifecycle tests without touching live defaults"
+          ],
+          "risk": "medium",
+          "status": "failing",
+          "evidence": null
+        }
+      ]
+    }
+  ]
+}

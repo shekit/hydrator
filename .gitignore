@@ -1,0 +1,9 @@
+.build/
+.harness/
+.env.local
+data/
+reports/
+dist/
+.DS_Store
+*.xcuserstate
+.swiftpm/
