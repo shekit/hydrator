@@ -32,10 +32,10 @@ rm -rf "$APP_BUNDLE" "dist/HydrateMac.app"
 mkdir -p "$MACOS_DIR" "$RES_DIR"
 cp "$EXECUTABLE" "$MACOS_DIR/Hydrator"
 cp "resources/Info.plist" "$CONTENTS/Info.plist"
+printf 'APPL????' > "$CONTENTS/PkgInfo"
 cp "resources/AppIcon.icns" "$RES_DIR/AppIcon.icns"
 cp "$BUILD_TMP/default.metallib" "$RES_DIR/default.metallib"
 cp "src/HydrateCore/Shaders/WaterShaders.metal" "$RES_DIR/WaterShaders.metal"
-cp -R "resources/Models/yolo11n.mlmodelc" "$RES_DIR/yolo11n.mlmodelc"
 cp -R "resources/Models/mobileclip2_s2_image.mlmodelc" "$RES_DIR/mobileclip2_s2_image.mlmodelc"
 cp "resources/Models/drink_prompts.json" "$RES_DIR/drink_prompts.json"
 cp -R "resources/Sounds" "$RES_DIR/Sounds"
@@ -59,7 +59,7 @@ fi
 if [ "$SIGN_ID" = "-" ]; then
   codesign --force --deep --sign - "$APP_BUNDLE" 2>&1 | sed "s|$REPO_ROOT/||g"
 else
-  if ! codesign --force --deep --options runtime --entitlements "resources/Hydrator.entitlements" --sign "$SIGN_ID" "$APP_BUNDLE" 2>&1 | sed "s|$REPO_ROOT/||g"; then
+  if ! codesign --force --deep --options runtime --timestamp --entitlements "resources/Hydrator.entitlements" --sign "$SIGN_ID" "$APP_BUNDLE" 2>&1 | sed "s|$REPO_ROOT/||g"; then
     echo "Fallback to ad-hoc signing..."
     codesign --force --deep --sign - "$APP_BUNDLE" 2>&1 | sed "s|$REPO_ROOT/||g"
   fi
