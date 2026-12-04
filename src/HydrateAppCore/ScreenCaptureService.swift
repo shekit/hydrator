@@ -231,12 +231,21 @@ public final class ScreenCaptureService {
             for (idx, item) in selected.enumerated() {
                 guard let scWin = scWindowByID[item.descriptor.windowID] else { continue }
                 let winFilter = SCContentFilter(desktopIndependentWindow: scWin)
-                let wPx = max(64, min(Int(item.descriptor.frame.width * 2), 1920))
-                let hPx = max(48, min(Int(item.descriptor.frame.height * 2), 1200))
+                let scale = max(1.0, CGFloat(winFilter.pointPixelScale))
+                let rawW = max(1.0, item.descriptor.frame.width * scale)
+                let rawH = max(1.0, item.descriptor.frame.height * scale)
+                let cap = min(1.0, min(2560.0 / rawW, 1600.0 / rawH))
+                let wPx = max(16, Int((rawW * cap).rounded()))
+                let hPx = max(16, Int((rawH * cap).rounded()))
                 let input = FloatingWindowInput(id: item.descriptor.windowID, normalizedFrame: item.normalizedFrame)
 
                 partGroup.addTask { [self] in
-                    guard let tex = await self.captureImageTexture(filter: winFilter, width: wPx, height: hPx) else {
+                    guard let tex = await self.captureImageTexture(
+                        filter: winFilter,
+                        width: wPx,
+                        height: hPx,
+                        ignoreShadowsSingleWindow: true
+                    ) else {
                         return .window(idx, nil)
                     }
                     return .window(idx, CapturedFloatingWindow(input: input, texture: tex))
@@ -286,6 +295,7 @@ public final class ScreenCaptureService {
         let cfg = SCStreamConfiguration()
         cfg.width = width
         cfg.height = height
+        cfg.scalesToFit = true
         cfg.pixelFormat = kCVPixelFormatType_32BGRA
         cfg.minimumFrameInterval = CMTime(value: 1, timescale: 30)
         cfg.queueDepth = 3
@@ -347,11 +357,14 @@ public final class ScreenCaptureService {
     private func captureImageTexture(
         filter: SCContentFilter,
         width: Int,
-        height: Int
+        height: Int,
+        ignoreShadowsSingleWindow: Bool = false
     ) async -> MTLTexture? {
         let cfg = SCStreamConfiguration()
         cfg.width = width
         cfg.height = height
+        cfg.scalesToFit = true
+        cfg.ignoreShadowsSingleWindow = ignoreShadowsSingleWindow
         cfg.showsCursor = false
         cfg.capturesAudio = false
 
