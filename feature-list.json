@@ -98,8 +98,8 @@
             "Gracefully falls back to translucent water rendering when Screen Recording permission is unavailable"
           ],
           "risk": "high",
-          "status": "failing",
-          "evidence": null
+          "status": "passing",
+          "evidence": "harness/evaluations/P3-20261204-003325.md; fix commit 4480292; .harness/runs/p3-verify/swift-test.log"
         },
         {
           "id": "P3.2",
@@ -110,8 +110,8 @@
             "Emergency dismiss hotkey and hold-to-dismiss control reliably trigger fast drain"
           ],
           "risk": "medium",
-          "status": "failing",
-          "evidence": null
+          "status": "passing",
+          "evidence": "harness/evaluations/P3-20261204-003325.md; fix commit 4480292; .harness/runs/p3-verify/swift-test.log"
         },
         {
           "id": "P3.3",
@@ -122,8 +122,8 @@
             "HydrationController state machine and isolated settings store pass full lifecycle tests without touching live defaults"
           ],
           "risk": "medium",
-          "status": "failing",
-          "evidence": null
+          "status": "passing",
+          "evidence": "harness/evaluations/P3-20261204-003325.md; fix commit 4480292; .harness/runs/p3-verify/build-app.log"
         }
       ]
     }

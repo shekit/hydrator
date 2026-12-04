@@ -1,14 +1,15 @@
 # HydrateMac — Project Progress
 
+## 2026-12-03 — Phase 3 Complete (Native macOS App, Live ScreenCaptureKit, Camera HUD & `.app` Bundle)
+- `fec7c04` (`P3.1`): Implemented `ScreenCaptureGeometry` (top-left → bottom-up normalization, own-app & system chrome exclusion, back-to-front ordering) and `ScreenCaptureService`.
+- `4f93720` (`P3.2`): Implemented on-demand `CameraCaptureService` (activates only while full, stops on confirmation/dismiss) and floating frosted-glass `CameraHUDPanel` with live mirrored webcam PiP, progress ring, and Dismiss button.
+- `ca386f0` (`P3.3`): Implemented `HydrationSettingsStore`, `HydrationSessionController`, multi-screen 60fps `OverlayWindowManager`, `MenuBarPopoverView`, `AppCoordinator` (global `⌘⌥⇧W` hotkey), `resources/Info.plist`, `scripts/build-app.sh`, and `AppCoreLifecycleTests`.
+- Independent review (`harness/evaluations/P3-20261204-003325.md`): Core functionality & `.app` packaging passed; flagged static backdrop screenshot vs live stream, `.build/` scratch path in `build-app.sh`, Application Support default path, and absolute paths in logs.
+- `4480292`: Added live `SCStream` + zero-copy `CVMetalTextureCache` backdrop streaming to `ScreenCaptureService`, switched `build-app.sh` to `--scratch-path .harness/swift-release-build` with sanitized relative output, defaulted settings store to project-local `data/`, re-verified 18/18 tests, rebuilt and verified `dist/HydrateMac.app`, and `HYGIENE OK`.
+- All 3 phases (`P1`, `P2`, `P3`) complete.
+
 ## 2026-12-03 — Phase 2 Complete (CoreML YOLO11n + Vision Drinking Detection)
-- `15d92ad` (`P2.1`): Added `scripts/export-model.sh`, exported and compiled `resources/Models/yolo11n.mlmodelc` (5.2 MB CoreML with NMS), and implemented `BottleDetector` filtering `bottle`, `cup`, and `wine glass`.
-- `d31b4fc` (`P2.2`): Implemented `DrinkDetectionTracker` (mouth proximity + hand contact + 3s mouth memory + 0.45s occlusion grace + smooth decay) and `VisionDrinkDetector` (single-pass Vision CoreML + BodyPose + HandPose with shoulder-based fallback mouth anchor).
-- Independent review (`harness/evaluations/P2-20261204-002657.md`): Core functionality, drinking logic, and hygiene passed; flagged missing `UV_CACHE_DIR`/`TMPDIR` isolation in `scripts/export-model.sh`.
-- `a41fa32`: Redirected `UV_CACHE_DIR` and `TMPDIR` inside `.harness/model-export/`; re-verified 14/14 tests (0.41s) and `HYGIENE OK`.
-- Next: Phase 3 (`P3.1` ScreenCaptureKit service, `P3.2` Camera + PiP HUD, `P3.3` OverlayWindowManager, Menu Bar UI, Timer & `.app` bundle).
+- `15d92ad` (`P2.1`), `d31b4fc` (`P2.2`), `a41fa32` (review fix for `harness/evaluations/P2-20261204-002657.md`).
 
 ## 2026-12-03 — Phase 1 Complete (Multi-Screen Cascade, Buoyancy, Metal Water Shader)
-- `6ce3f64` (`P1.1`): Implemented `DisplayTopology` and `CascadeTimeline`.
-- `8a9b9d5` (`P1.2`): Implemented `WaveField` and `BuoyancyEngine`.
-- `f9ba7cf` (`P1.3`): Implemented `WaterShaders.metal` and `MetalWaterRenderer`.
-- `e955762`: Verified exact `0.0`, `0.5`, and `1.0` Metal renders per P1 review (`harness/evaluations/P1-20261204-002220.md`).
+- `6ce3f64` (`P1.1`), `8a9b9d5` (`P1.2`), `f9ba7cf` (`P1.3`), `e955762` (review fix for `harness/evaluations/P1-20261204-002220.md`).
