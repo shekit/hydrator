@@ -63,6 +63,22 @@ public struct DrinkTrackingSnapshot: Equatable, Sendable {
     public let isHeld: Bool
     public let isAtMouth: Bool
 
+    public init(
+        status: DrinkStatus,
+        progress: Double,
+        activeBottle: DrinkwareDetection?,
+        mouthAnchor: CGPoint?,
+        isHeld: Bool,
+        isAtMouth: Bool
+    ) {
+        self.status = status
+        self.progress = progress
+        self.activeBottle = activeBottle
+        self.mouthAnchor = mouthAnchor
+        self.isHeld = isHeld
+        self.isAtMouth = isAtMouth
+    }
+
     public var statusText: String {
         switch status {
         case .searching:
