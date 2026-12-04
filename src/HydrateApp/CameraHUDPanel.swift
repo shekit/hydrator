@@ -5,6 +5,7 @@ import SwiftUI
 
 final class CameraPreviewNSView: NSView {
     private let previewLayer: AVCaptureVideoPreviewLayer
+    private var sessionObserver: NSObjectProtocol?
 
     init(session: AVCaptureSession) {
         self.previewLayer = AVCaptureVideoPreviewLayer(session: session)
@@ -12,6 +13,16 @@ final class CameraPreviewNSView: NSView {
         wantsLayer = true
         previewLayer.videoGravity = .resizeAspectFill
         layer?.addSublayer(previewLayer)
+        // The connection does not exist until the session is configured, after the only layout pass.
+        sessionObserver = NotificationCenter.default.addObserver(
+            forName: AVCaptureSession.didStartRunningNotification,
+            object: session,
+            queue: .main
+        ) { [weak self] _ in self?.mirrorPreview() }
+    }
+
+    deinit {
+        sessionObserver.map(NotificationCenter.default.removeObserver)
     }
 
     required init?(coder: NSCoder) {
@@ -21,6 +32,10 @@ final class CameraPreviewNSView: NSView {
     override func layout() {
         super.layout()
         previewLayer.frame = bounds
+        mirrorPreview()
+    }
+
+    private func mirrorPreview() {
         if let connection = previewLayer.connection, connection.isVideoMirroringSupported {
             connection.automaticallyAdjustsVideoMirroring = false
             connection.isVideoMirrored = true

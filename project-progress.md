@@ -1,5 +1,9 @@
 # HydrateMac — Project Progress
 
+## 2026-12-03 — Camera Circle Mirrored
+- The preview set mirroring only in its one layout pass at launch, when no camera connection existed, so it never applied. It now applies each time the capture session starts. Detection input is unchanged.
+- Verified: connection is nil at layout and unmirrored by default, mirrored after the fix (camera not started); start notification fires on every start; 31/31 tests, `HYGIENE OK`. Not done: live view with the camera on.
+
 ## 2026-12-03 — Explosion Toned Down, Branch Merged to `main`
 - Watery explosion approved, then toned down on request: -23.5 to -24.4 LUFS across 8 takes (was -21.9 to -23.3), boom 0.30 to 0.26, slightly darker splash. Peaks of the rise are soft-limited to 0.32 so the explosion stays the loudest moment; the rise keeps its level.
 - Verified: 31/31 tests, `HYGIENE OK`, release build of `HydrateApp` in `.harness/`. `dist/` was not rebuilt.
