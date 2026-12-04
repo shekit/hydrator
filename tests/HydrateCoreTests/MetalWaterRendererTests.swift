@@ -1,0 +1,183 @@
+import CoreGraphics
+import Foundation
+import HydrateCore
+import Metal
+import XCTest
+
+final class MetalWaterRendererTests: XCTestCase {
+    func testOffscreenRenderRefractionTintAndFloatingWindows() throws {
+        let renderer = try MetalWaterRenderer()
+        let width = 640
+        let height = 400
+        let aspect = Float(width) / Float(height)
+
+        let backdropTex = try makeCheckerBackdropTexture(renderer: renderer, width: width, height: height)
+        let win1Tex = try makeMockWindowTexture(renderer: renderer, width: 220, height: 150, accent: (230, 95, 70))
+        let win2Tex = try makeMockWindowTexture(renderer: renderer, width: 200, height: 140, accent: (95, 195, 110))
+
+        let win1Input = FloatingWindowInput(id: 1, normalizedFrame: CGRect(x: 0.12, y: 0.22, width: 0.34, height: 0.36))
+        let win2Input = FloatingWindowInput(id: 2, normalizedFrame: CGRect(x: 0.54, y: 0.36, width: 0.32, height: 0.34))
+
+        let buoyancy = BuoyancyEngine()
+        var poses: [FloatingWindowPose] = []
+        var simTime: Float = 0
+        for _ in 0..<90 {
+            poses = buoyancy.step(windows: [win1Input, win2Input], fillLevel: 0.62, time: simTime, dt: 1.0 / 60.0, turbulence: 0.5)
+            simTime += 1.0 / 60.0
+        }
+
+        let floatingItems = [
+            FloatingWindowRenderItem(pose: poses[0], texture: win1Tex),
+            FloatingWindowRenderItem(pose: poses[1], texture: win2Tex)
+        ]
+
+        let emptyTex = try renderer.renderOffscreen(
+            width: width,
+            height: height,
+            uniforms: WaterUniforms(time: simTime, fillLevel: 0.0, aspectRatio: aspect, hasBackdrop: true),
+            backdropTexture: backdropTex,
+            floatingWindows: floatingItems
+        )
+        let midTex = try renderer.renderOffscreen(
+            width: width,
+            height: height,
+            uniforms: WaterUniforms(time: simTime, fillLevel: 0.58, turbulence: 0.5, aspectRatio: aspect, hasBackdrop: true),
+            backdropTexture: backdropTex,
+            floatingWindows: floatingItems
+        )
+        let fullTex = try renderer.renderOffscreen(
+            width: width,
+            height: height,
+            uniforms: WaterUniforms(time: simTime + 0.5, fillLevel: 1.0, turbulence: 0.35, aspectRatio: aspect, hasBackdrop: true),
+            backdropTexture: backdropTex,
+            floatingWindows: floatingItems
+        )
+        let fallbackTex = try renderer.renderOffscreen(
+            width: width,
+            height: height,
+            uniforms: WaterUniforms(time: simTime, fillLevel: 0.58, turbulence: 0.5, aspectRatio: aspect, hasBackdrop: false),
+            backdropTexture: nil,
+            floatingWindows: []
+        )
+
+        let emptyPixels = MetalWaterRenderer.readPixelsBGRA(from: emptyTex)
+        let midPixels = MetalWaterRenderer.readPixelsBGRA(from: midTex)
+        let fullPixels = MetalWaterRenderer.readPixelsBGRA(from: fullTex)
+        let fallbackPixels = MetalWaterRenderer.readPixelsBGRA(from: fallbackTex)
+
+        // At fill 0.0, overlay should be fully transparent
+        let emptyAlphaSum = stride(from: 3, to: emptyPixels.count, by: 4).reduce(0) { $0 + Int(emptyPixels[$1]) }
+        XCTAssertEqual(emptyAlphaSum, 0)
+
+        // At fill 0.58, bottom half (submerged) should be significantly bluer than top half (dry)
+        let topStats = meanBGR(pixels: midPixels, width: width, yRange: 10..<60)
+        let bottomStats = meanBGR(pixels: midPixels, width: width, yRange: (height - 80)..<(height - 10))
+        XCTAssertGreaterThan(bottomStats.b - bottomStats.r, topStats.b - topStats.r + 20.0)
+
+        // At fill 1.0, even the top rows should be underwater and blue-tinted
+        let fullTopStats = meanBGR(pixels: fullPixels, width: width, yRange: 10..<60)
+        XCTAssertGreaterThan(fullTopStats.b, fullTopStats.r + 15.0)
+
+        // Permissionless fallback: dry top should stay transparent (alpha 0), submerged bottom semi-transparent (> 40)
+        let fallbackTopAlpha = meanAlpha(pixels: fallbackPixels, width: width, yRange: 10..<50)
+        let fallbackBottomAlpha = meanAlpha(pixels: fallbackPixels, width: width, yRange: (height - 80)..<(height - 10))
+        XCTAssertLessThan(fallbackTopAlpha, 2.0)
+        XCTAssertGreaterThan(fallbackBottomAlpha, 70.0)
+        XCTAssertLessThan(fallbackBottomAlpha, 220.0)
+
+        // Persist PNG verification renders strictly inside .harness/runs/ when running in repo
+        let runsDir = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
+            .appendingPathComponent(".harness/runs/p1-metal-verify")
+        try MetalWaterRenderer.savePNG(texture: midTex, to: runsDir.appendingPathComponent("water-mid-floating.png"))
+        try MetalWaterRenderer.savePNG(texture: fullTex, to: runsDir.appendingPathComponent("water-full-floating.png"))
+        try MetalWaterRenderer.savePNG(texture: fallbackTex, to: runsDir.appendingPathComponent("water-fallback-translucent.png"))
+    }
+
+    private func meanBGR(pixels: [UInt8], width: Int, yRange: Range<Int>) -> (b: Double, g: Double, r: Double) {
+        var bSum: Double = 0
+        var gSum: Double = 0
+        var rSum: Double = 0
+        var count = 0
+        for y in yRange {
+            for x in 0..<width {
+                let idx = (y * width + x) * 4
+                bSum += Double(pixels[idx])
+                gSum += Double(pixels[idx + 1])
+                rSum += Double(pixels[idx + 2])
+                count += 1
+            }
+        }
+        return (bSum / Double(count), gSum / Double(count), rSum / Double(count))
+    }
+
+    private func meanAlpha(pixels: [UInt8], width: Int, yRange: Range<Int>) -> Double {
+        var sum: Double = 0
+        var count = 0
+        for y in yRange {
+            for x in 0..<width {
+                sum += Double(pixels[(y * width + x) * 4 + 3])
+                count += 1
+            }
+        }
+        return sum / Double(count)
+    }
+
+    private func makeCheckerBackdropTexture(renderer: MetalWaterRenderer, width: Int, height: Int) throws -> MTLTexture {
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        let bitmapInfo = CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue
+        let ctx = CGContext(
+            data: nil,
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bytesPerRow: width * 4,
+            space: colorSpace,
+            bitmapInfo: bitmapInfo
+        )!
+        let tile = 40
+        for y in stride(from: 0, to: height, by: tile) {
+            for x in stride(from: 0, to: width, by: tile) {
+                let even = ((x / tile) + (y / tile)) % 2 == 0
+                ctx.setFillColor(even ? CGColor(red: 0.88, green: 0.82, blue: 0.72, alpha: 1.0)
+                                      : CGColor(red: 0.32, green: 0.30, blue: 0.34, alpha: 1.0))
+                ctx.fill(CGRect(x: x, y: y, width: tile, height: tile))
+            }
+        }
+        return try renderer.makeTexture(from: ctx.makeImage()!)
+    }
+
+    private func makeMockWindowTexture(
+        renderer: MetalWaterRenderer,
+        width: Int,
+        height: Int,
+        accent: (UInt8, UInt8, UInt8)
+    ) throws -> MTLTexture {
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        let bitmapInfo = CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue
+        let ctx = CGContext(
+            data: nil,
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bytesPerRow: width * 4,
+            space: colorSpace,
+            bitmapInfo: bitmapInfo
+        )!
+        ctx.setFillColor(CGColor(red: 0.96, green: 0.96, blue: 0.97, alpha: 1.0))
+        ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
+
+        ctx.setFillColor(CGColor(
+            red: CGFloat(accent.0) / 255.0,
+            green: CGFloat(accent.1) / 255.0,
+            blue: CGFloat(accent.2) / 255.0,
+            alpha: 1.0
+        ))
+        ctx.fill(CGRect(x: 0, y: height - 28, width: width, height: 28))
+
+        ctx.setFillColor(CGColor(red: 0.22, green: 0.24, blue: 0.28, alpha: 1.0))
+        for row in 0..<4 {
+            ctx.fill(CGRect(x: 16, y: 20 + row * 24, width: width - 48 - row * 12, height: 10))
+        }
+        return try renderer.makeTexture(from: ctx.makeImage()!)
+    }
+}

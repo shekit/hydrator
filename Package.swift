@@ -13,6 +13,9 @@ let package = Package(
         .target(
             name: "HydrateCore",
             path: "src/HydrateCore",
+            resources: [
+                .copy("Shaders/WaterShaders.metal")
+            ],
             linkerSettings: [
                 .linkedFramework("Metal"),
                 .linkedFramework("MetalKit"),
