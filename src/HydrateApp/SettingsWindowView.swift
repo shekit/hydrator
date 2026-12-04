@@ -8,6 +8,7 @@ struct SettingsWindowView: View {
     let onToggleFloating: (Bool) -> Void
     let onToggleRefraction: (Bool) -> Void
     let onToggleFastCascade: (Bool) -> Void
+    let onToggleLaunchAtLogin: (Bool) -> Void
     let onRequestScreenPermission: () -> Void
     let onRequestCameraPermission: () -> Void
     let onRelaunchApp: () -> Void
@@ -61,6 +62,10 @@ struct SettingsWindowView: View {
                         }
                     }
                 }
+                Toggle("Launch on Startup", isOn: Binding(
+                    get: { model.settings.launchAtLogin },
+                    set: { onToggleLaunchAtLogin($0) }
+                ))
             }
 
             Section("Water & Visuals") {

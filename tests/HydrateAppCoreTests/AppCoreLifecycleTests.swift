@@ -98,6 +98,7 @@ final class AppCoreLifecycleTests: XCTestCase {
         let reloadedSameDay = store.load(now: yesterday)
         XCTAssertEqual(reloadedSameDay.intervalMinutes, 45)
         XCTAssertEqual(reloadedSameDay.floatingWindowsEnabled, false)
+        XCTAssertEqual(reloadedSameDay.launchAtLogin, true)
         XCTAssertEqual(reloadedSameDay.drinksCompletedToday, 5)
 
         let reloadedToday = store.load(now: Date())

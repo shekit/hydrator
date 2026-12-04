@@ -15,6 +15,7 @@ public struct HydrationSettings: Codable, Equatable, Sendable {
     public var floatingWindowsEnabled: Bool
     public var refractionEnabled: Bool
     public var fastCascade: Bool
+    public var launchAtLogin: Bool
     public var drinkDurationSeconds: Double
     public var timerPaused: Bool
     public var drinksCompletedToday: Int
@@ -26,6 +27,7 @@ public struct HydrationSettings: Codable, Equatable, Sendable {
         floatingWindowsEnabled: Bool = true,
         refractionEnabled: Bool = true,
         fastCascade: Bool = true,
+        launchAtLogin: Bool = true,
         drinkDurationSeconds: Double = 1.2,
         timerPaused: Bool = false,
         drinksCompletedToday: Int = 0,
@@ -36,6 +38,7 @@ public struct HydrationSettings: Codable, Equatable, Sendable {
         self.floatingWindowsEnabled = floatingWindowsEnabled
         self.refractionEnabled = refractionEnabled
         self.fastCascade = fastCascade
+        self.launchAtLogin = launchAtLogin
         self.drinkDurationSeconds = min(max(drinkDurationSeconds, 0.8), 4.0)
         self.timerPaused = timerPaused
         self.drinksCompletedToday = max(0, drinksCompletedToday)
@@ -44,7 +47,7 @@ public struct HydrationSettings: Codable, Equatable, Sendable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case intervalMinutes, floatingWindowsEnabled, refractionEnabled, fastCascade
+        case intervalMinutes, floatingWindowsEnabled, refractionEnabled, fastCascade, launchAtLogin
         case drinkDurationSeconds, timerPaused, drinksCompletedToday, lastDrinkDayKey, drinkLog
     }
 
@@ -54,6 +57,7 @@ public struct HydrationSettings: Codable, Equatable, Sendable {
         floatingWindowsEnabled = try c.decodeIfPresent(Bool.self, forKey: .floatingWindowsEnabled) ?? true
         refractionEnabled = try c.decodeIfPresent(Bool.self, forKey: .refractionEnabled) ?? true
         fastCascade = try c.decodeIfPresent(Bool.self, forKey: .fastCascade) ?? true
+        launchAtLogin = try c.decodeIfPresent(Bool.self, forKey: .launchAtLogin) ?? true
         drinkDurationSeconds = min(max(try c.decodeIfPresent(Double.self, forKey: .drinkDurationSeconds) ?? 1.2, 0.8), 4.0)
         timerPaused = try c.decodeIfPresent(Bool.self, forKey: .timerPaused) ?? false
         drinksCompletedToday = max(0, try c.decodeIfPresent(Int.self, forKey: .drinksCompletedToday) ?? 0)

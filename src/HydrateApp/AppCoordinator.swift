@@ -50,6 +50,7 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
         menuModel = MenuBarViewModel(settings: sessionController.settings)
         menuModel.displayCount = displays.count
         menuModel.secondsRemaining = sessionController.secondsUntilNextReminder
+        LaunchAtLoginService.setEnabled(sessionController.settings.launchAtLogin)
         refreshPermissions()
 
         hudController = CameraHUDPanelController(session: cameraService.session) { [weak self] in
@@ -73,6 +74,10 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
                 },
                 onToggleFastCascade: { [weak self] val in
                     self?.sessionController.updateSettings { $0.fastCascade = val }
+                },
+                onToggleLaunchAtLogin: { [weak self] val in
+                    LaunchAtLoginService.setEnabled(val)
+                    self?.sessionController.updateSettings { $0.launchAtLogin = val }
                 },
                 onRequestScreenPermission: { [weak self] in
                     ScreenCaptureService.requestScreenRecordingPermission()
