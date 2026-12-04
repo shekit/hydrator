@@ -41,7 +41,7 @@ final class MetalWaterRendererTests: XCTestCase {
         let midTex = try renderer.renderOffscreen(
             width: width,
             height: height,
-            uniforms: WaterUniforms(time: simTime, fillLevel: 0.58, turbulence: 0.5, aspectRatio: aspect, hasBackdrop: true),
+            uniforms: WaterUniforms(time: simTime, fillLevel: 0.5, turbulence: 0.5, aspectRatio: aspect, hasBackdrop: true),
             backdropTexture: backdropTex,
             floatingWindows: floatingItems
         )
@@ -55,7 +55,7 @@ final class MetalWaterRendererTests: XCTestCase {
         let fallbackTex = try renderer.renderOffscreen(
             width: width,
             height: height,
-            uniforms: WaterUniforms(time: simTime, fillLevel: 0.58, turbulence: 0.5, aspectRatio: aspect, hasBackdrop: false),
+            uniforms: WaterUniforms(time: simTime, fillLevel: 0.5, turbulence: 0.5, aspectRatio: aspect, hasBackdrop: false),
             backdropTexture: nil,
             floatingWindows: []
         )
@@ -69,7 +69,7 @@ final class MetalWaterRendererTests: XCTestCase {
         let emptyAlphaSum = stride(from: 3, to: emptyPixels.count, by: 4).reduce(0) { $0 + Int(emptyPixels[$1]) }
         XCTAssertEqual(emptyAlphaSum, 0)
 
-        // At fill 0.58, bottom half (submerged) should be significantly bluer than top half (dry)
+        // At fill 0.5, bottom half (submerged) should be significantly bluer than top half (dry)
         let topStats = meanBGR(pixels: midPixels, width: width, yRange: 10..<60)
         let bottomStats = meanBGR(pixels: midPixels, width: width, yRange: (height - 80)..<(height - 10))
         XCTAssertGreaterThan(bottomStats.b - bottomStats.r, topStats.b - topStats.r + 20.0)
@@ -78,19 +78,20 @@ final class MetalWaterRendererTests: XCTestCase {
         let fullTopStats = meanBGR(pixels: fullPixels, width: width, yRange: 10..<60)
         XCTAssertGreaterThan(fullTopStats.b, fullTopStats.r + 15.0)
 
-        // Permissionless fallback: dry top should stay transparent (alpha 0), submerged bottom semi-transparent (> 40)
+        // Permissionless fallback at fill 0.5: dry top transparent (alpha 0), submerged bottom semi-transparent
         let fallbackTopAlpha = meanAlpha(pixels: fallbackPixels, width: width, yRange: 10..<50)
         let fallbackBottomAlpha = meanAlpha(pixels: fallbackPixels, width: width, yRange: (height - 80)..<(height - 10))
         XCTAssertLessThan(fallbackTopAlpha, 2.0)
         XCTAssertGreaterThan(fallbackBottomAlpha, 70.0)
         XCTAssertLessThan(fallbackBottomAlpha, 220.0)
 
-        // Persist PNG verification renders strictly inside .harness/runs/ when running in repo
+        // Persist PNG verification renders strictly inside .harness/runs/
         let runsDir = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
             .appendingPathComponent(".harness/runs/p1-metal-verify")
-        try MetalWaterRenderer.savePNG(texture: midTex, to: runsDir.appendingPathComponent("water-mid-floating.png"))
-        try MetalWaterRenderer.savePNG(texture: fullTex, to: runsDir.appendingPathComponent("water-full-floating.png"))
-        try MetalWaterRenderer.savePNG(texture: fallbackTex, to: runsDir.appendingPathComponent("water-fallback-translucent.png"))
+        try MetalWaterRenderer.savePNG(texture: emptyTex, to: runsDir.appendingPathComponent("water-fill-0.0.png"))
+        try MetalWaterRenderer.savePNG(texture: midTex, to: runsDir.appendingPathComponent("water-fill-0.5.png"))
+        try MetalWaterRenderer.savePNG(texture: fullTex, to: runsDir.appendingPathComponent("water-fill-1.0.png"))
+        try MetalWaterRenderer.savePNG(texture: fallbackTex, to: runsDir.appendingPathComponent("water-fallback-0.5.png"))
     }
 
     private func meanBGR(pixels: [UInt8], width: Int, yRange: Range<Int>) -> (b: Double, g: Double, r: Double) {
