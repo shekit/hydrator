@@ -45,121 +45,6 @@ final class CameraHUDViewModel: ObservableObject {
     @Published var confirmProgress: Double = 0.0
 }
 
-private struct BubbleSeed {
-    let angle: Double
-    let speed: Double
-    let radius: Double
-    let lift: Double
-    let delay: Double
-    let wobblePhase: Double
-}
-
-private struct ConfirmationBubbleBurst: View {
-    let progress: Double
-    let baseRadius: CGFloat
-
-    private static let seeds: [BubbleSeed] = (0..<68).map { i in
-        let baseAngle = (Double(i) / 68.0) * Double.pi * 2.0
-        let jitter = sin(Double(i) * 12.9898) * 0.16
-        let tier = Double(i % 3)
-        let speed = 170.0 + tier * 175.0 + abs(sin(Double(i) * 4.31)) * 195.0
-        let radius = 4.0 + abs(cos(Double(i) * 7.13)) * 12.5
-        let lift = 28.0 + abs(sin(Double(i) * 2.71)) * 90.0
-        let delay = Double(i % 6) * 0.032
-        let wobblePhase = Double(i) * 1.7
-        return BubbleSeed(
-            angle: baseAngle + jitter,
-            speed: speed,
-            radius: radius,
-            lift: lift,
-            delay: delay,
-            wobblePhase: wobblePhase
-        )
-    }
-
-    var body: some View {
-        Canvas { ctx, size in
-            guard progress > 0.001 else { return }
-            let center = CGPoint(x: size.width * 0.5, y: size.height * 0.5)
-            let maxSpan = hypot(size.width * 0.5, size.height * 0.5) + 60.0
-            let p = min(max(progress, 0.0), 1.0)
-            let eased1 = 1.0 - pow(1.0 - p, 2.0)
-            let eased2 = 1.0 - pow(1.0 - max(0.0, (p - 0.09) / 0.91), 2.1)
-            let eased3 = 1.0 - pow(1.0 - max(0.0, (p - 0.19) / 0.81), 2.2)
-
-            // Three bold full-screen concentric ripple rings synced with the GPU water shockwave
-            let ringFade1 = max(0.0, 1.0 - pow(p, 1.35))
-            let r1 = baseRadius + CGFloat(eased1) * (maxSpan - baseRadius)
-            let rect1 = CGRect(x: center.x - r1, y: center.y - r1, width: r1 * 2, height: r1 * 2)
-            ctx.stroke(
-                Path(ellipseIn: rect1),
-                with: .color(Color(red: 0.32, green: 0.98, blue: 0.78).opacity(ringFade1 * 0.88)),
-                lineWidth: max(2.0, CGFloat(ringFade1) * 14.0)
-            )
-            ctx.stroke(
-                Path(ellipseIn: rect1),
-                with: .color(Color.white.opacity(ringFade1 * 0.85)),
-                lineWidth: max(1.0, CGFloat(ringFade1) * 4.5)
-            )
-
-            if p > 0.09 {
-                let ringFade2 = max(0.0, 1.0 - pow((p - 0.09) / 0.91, 1.35))
-                let r2 = baseRadius + CGFloat(eased2) * (maxSpan * 0.88 - baseRadius)
-                let rect2 = CGRect(x: center.x - r2, y: center.y - r2, width: r2 * 2, height: r2 * 2)
-                ctx.stroke(
-                    Path(ellipseIn: rect2),
-                    with: .color(Color(red: 0.55, green: 0.96, blue: 1.0).opacity(ringFade2 * 0.72)),
-                    lineWidth: max(1.5, CGFloat(ringFade2) * 9.0)
-                )
-            }
-
-            if p > 0.19 {
-                let ringFade3 = max(0.0, 1.0 - pow((p - 0.19) / 0.81, 1.4))
-                let r3 = baseRadius + CGFloat(eased3) * (maxSpan * 0.72 - baseRadius)
-                let rect3 = CGRect(x: center.x - r3, y: center.y - r3, width: r3 * 2, height: r3 * 2)
-                ctx.stroke(
-                    Path(ellipseIn: rect3),
-                    with: .color(Color.white.opacity(ringFade3 * 0.55)),
-                    lineWidth: max(1.0, CGFloat(ringFade3) * 5.0)
-                )
-            }
-
-            // Full-screen unclipped translucent bubbles bursting out from the circle perimeter
-            for b in Self.seeds {
-                let t = max(0.0, min(1.0, (p - b.delay) / max(0.2, 1.0 - b.delay)))
-                guard t > 0.0 else { continue }
-                let move = 1.0 - pow(1.0 - t, 1.95)
-                let dist = Double(baseRadius) + move * b.speed
-                let wobble = sin(t * 7.5 + b.wobblePhase) * 10.0 * t
-                let x = center.x + CGFloat(cos(b.angle) * dist + wobble)
-                let y = center.y + CGFloat(sin(b.angle) * dist - move * b.lift)
-                let r = CGFloat(b.radius * (0.65 + 0.55 * sin(t * Double.pi)))
-                let alpha = (1.0 - pow(t, 1.8)) * 0.95
-
-                let bubbleRect = CGRect(x: x - r, y: y - r, width: r * 2, height: r * 2)
-                ctx.fill(
-                    Path(ellipseIn: bubbleRect),
-                    with: .color(Color(red: 0.45, green: 0.98, blue: 0.82).opacity(alpha * 0.28))
-                )
-                ctx.stroke(
-                    Path(ellipseIn: bubbleRect),
-                    with: .color(Color.white.opacity(alpha * 0.90)),
-                    lineWidth: 1.5
-                )
-                let glintR = max(1.4, r * 0.28)
-                let glintRect = CGRect(
-                    x: x - r * 0.40 - glintR * 0.5,
-                    y: y - r * 0.40 - glintR * 0.5,
-                    width: glintR * 2,
-                    height: glintR * 2
-                )
-                ctx.fill(Path(ellipseIn: glintRect), with: .color(Color.white.opacity(alpha)))
-            }
-        }
-        .allowsHitTesting(false)
-    }
-}
-
 struct CenterCameraHUDView: View {
     @ObservedObject var model: CameraHUDViewModel
     let session: AVCaptureSession
@@ -199,10 +84,6 @@ struct CenterCameraHUDView: View {
 
     var body: some View {
         ZStack {
-            // Full-screen unclipped bubble & ring explosion layer
-            ConfirmationBubbleBurst(progress: model.confirmProgress, baseRadius: 168)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-
             // Centered camera circle (+20%: 308pt circle, 334pt ring) + minimal cue below
             VStack(spacing: 20) {
                 ZStack {

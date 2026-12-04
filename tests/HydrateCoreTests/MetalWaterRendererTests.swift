@@ -121,6 +121,38 @@ final class MetalWaterRendererTests: XCTestCase {
         try MetalWaterRenderer.savePNG(texture: fallbackTex, to: runsDir.appendingPathComponent("water-fallback-0.5.png"))
     }
 
+    func testBurstReachesLinkedDisplayAndFadesOutCleanly() throws {
+        let renderer = try MetalWaterRenderer()
+        let (width, height) = (480, 270)
+        let maxRadius: Float = 2898
+        func sideDisplay(ripple: Float) throws -> [UInt8] {
+            let tex = try renderer.renderOffscreen(
+                width: width,
+                height: height,
+                uniforms: WaterUniforms(
+                    time: 6.0,
+                    fillLevel: 1.0,
+                    aspectRatio: 1920.0 / 1080.0,
+                    hasBackdrop: false,
+                    rippleProgress: ripple,
+                    rippleOrigin: SIMD2<Float>(-756.0 / 1920.0, 1.0 - 502.0 / 1080.0),
+                    rippleStrength: 1.2,
+                    rippleStartRadius: 168.0 / maxRadius,
+                    rippleScale: SIMD4<Float>(1920.0 / maxRadius, 1080.0 / maxRadius, 982.0 / maxRadius, 0)
+                ),
+                backdropTexture: nil
+            )
+            return MetalWaterRenderer.readPixelsBGRA(from: tex)
+        }
+        func meanDifference(_ a: [UInt8], _ b: [UInt8]) -> Double {
+            zip(a, b).reduce(0.0) { $0 + Double(abs(Int($1.0) - Int($1.1))) } / Double(width * height)
+        }
+
+        let calm = try sideDisplay(ripple: 0.0)
+        XCTAssertGreaterThan(meanDifference(calm, try sideDisplay(ripple: 0.5)), 4.0)
+        XCTAssertLessThan(meanDifference(calm, try sideDisplay(ripple: 0.999)), 0.5)
+    }
+
     private func meanBGR(pixels: [UInt8], width: Int, yRange: Range<Int>) -> (b: Double, g: Double, r: Double) {
         var bSum: Double = 0
         var gSum: Double = 0

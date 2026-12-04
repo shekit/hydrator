@@ -93,6 +93,7 @@ public enum MetalWaterError: Error, CustomStringConvertible {
     case shaderSourceMissing
     case pipelineCreationFailed(String)
     case textureCreationFailed
+    case bufferCreationFailed
 
     public var description: String {
         switch self {
@@ -101,8 +102,21 @@ public enum MetalWaterError: Error, CustomStringConvertible {
         case .shaderSourceMissing: return "WaterShaders.metal resource missing"
         case .pipelineCreationFailed(let reason): return "Metal pipeline failed: \(reason)"
         case .textureCreationFailed: return "Failed to allocate Metal texture"
+        case .bufferCreationFailed: return "Failed to allocate Metal buffer"
         }
     }
+}
+
+private struct TransientTextureKey: Hashable {
+    enum Role {
+        case scene
+        case caustics
+        case water
+    }
+
+    let role: Role
+    let width: Int
+    let height: Int
 }
 
 public final class MetalWaterRenderer {
@@ -110,9 +124,18 @@ public final class MetalWaterRenderer {
     public let commandQueue: MTLCommandQueue
     private let copyBackdropPipeline: MTLRenderPipelineState
     private let floatingWindowPipeline: MTLRenderPipelineState
+    private let causticPipeline: MTLRenderPipelineState
     private let waterPipeline: MTLRenderPipelineState
+    private let sprayPipeline: MTLRenderPipelineState
+    private let burstPipeline: MTLRenderPipelineState
+    private let causticIndexBuffer: MTLBuffer
     private let fallbackPixelTexture: MTLTexture
-    private var sceneTexture: MTLTexture?
+    private var transientTextures: [TransientTextureKey: MTLTexture] = [:]
+
+    private static let causticGrid = SIMD2<UInt32>(288, 180)
+    private static let causticWidth = 1024
+    private static let sprayDropletCount = 240
+    private static let burstBubbleCounts = SIMD2<UInt32>(1900, 600)
 
     public init(device: MTLDevice? = MTLCreateSystemDefaultDevice()) throws {
         guard let gpu = device else { throw MetalWaterError.noMetalDevice }
@@ -127,7 +150,13 @@ public final class MetalWaterRenderer {
             let copyFS = library.makeFunction(name: "copyBackdropFragment"),
             let winVS = library.makeFunction(name: "floatingWindowVertex"),
             let winFS = library.makeFunction(name: "floatingWindowFragment"),
-            let waterFS = library.makeFunction(name: "waterFragment")
+            let causticVS = library.makeFunction(name: "causticVertex"),
+            let causticFS = library.makeFunction(name: "causticFragment"),
+            let waterFS = library.makeFunction(name: "waterFragment"),
+            let sprayVS = library.makeFunction(name: "sprayVertex"),
+            let sprayFS = library.makeFunction(name: "sprayFragment"),
+            let burstVS = library.makeFunction(name: "burstVertex"),
+            let burstFS = library.makeFunction(name: "burstFragment")
         else {
             throw MetalWaterError.pipelineCreationFailed("Missing shader entry points")
         }
@@ -149,16 +178,33 @@ public final class MetalWaterRenderer {
         winDesc.colorAttachments[0].destinationAlphaBlendFactor = .oneMinusSourceAlpha
         self.floatingWindowPipeline = try gpu.makeRenderPipelineState(descriptor: winDesc)
 
+        let causticDesc = MTLRenderPipelineDescriptor()
+        causticDesc.vertexFunction = causticVS
+        causticDesc.fragmentFunction = causticFS
+        causticDesc.colorAttachments[0].pixelFormat = .rg11b10Float
+        causticDesc.colorAttachments[0].isBlendingEnabled = true
+        causticDesc.colorAttachments[0].sourceRGBBlendFactor = .one
+        causticDesc.colorAttachments[0].destinationRGBBlendFactor = .one
+        self.causticPipeline = try gpu.makeRenderPipelineState(descriptor: causticDesc)
+
         let waterDesc = MTLRenderPipelineDescriptor()
         waterDesc.vertexFunction = fullscreenVS
         waterDesc.fragmentFunction = waterFS
         waterDesc.colorAttachments[0].pixelFormat = .bgra8Unorm
-        waterDesc.colorAttachments[0].isBlendingEnabled = true
-        waterDesc.colorAttachments[0].sourceRGBBlendFactor = .sourceAlpha
-        waterDesc.colorAttachments[0].destinationRGBBlendFactor = .oneMinusSourceAlpha
-        waterDesc.colorAttachments[0].sourceAlphaBlendFactor = .one
-        waterDesc.colorAttachments[0].destinationAlphaBlendFactor = .oneMinusSourceAlpha
         self.waterPipeline = try gpu.makeRenderPipelineState(descriptor: waterDesc)
+
+        self.sprayPipeline = try Self.makeParticlePipeline(device: gpu, vertex: sprayVS, fragment: sprayFS)
+        self.burstPipeline = try Self.makeParticlePipeline(device: gpu, vertex: burstVS, fragment: burstFS)
+
+        let indices = Self.causticIndices()
+        guard let indexBuffer = gpu.makeBuffer(
+            bytes: indices,
+            length: indices.count * MemoryLayout<UInt16>.stride,
+            options: .storageModeShared
+        ) else {
+            throw MetalWaterError.bufferCreationFailed
+        }
+        self.causticIndexBuffer = indexBuffer
 
         let fallbackDesc = MTLTextureDescriptor.texture2DDescriptor(
             pixelFormat: .bgra8Unorm,
@@ -191,6 +237,11 @@ public final class MetalWaterRenderer {
         let height = targetTexture.height
         guard width > 0, height > 0 else { return }
 
+        guard uniforms.fillLevel > 0.0001 else {
+            encodeClear(of: targetTexture, commandBuffer: commandBuffer)
+            return
+        }
+
         var effectiveUniforms = uniforms
         let hasScene = (backdropTexture != nil) && (uniforms.hasBackdrop != 0)
         effectiveUniforms.hasBackdrop = hasScene ? 1 : 0
@@ -199,7 +250,7 @@ public final class MetalWaterRenderer {
         if hasScene, let backdrop = backdropTexture {
             if floatingWindows.isEmpty {
                 sceneInput = backdrop
-            } else if let compositeTex = ensureSceneTexture(width: width, height: height) {
+            } else if let compositeTex = transientTexture(.scene, width: width, height: height) {
                 encodeSceneComposite(
                     into: compositeTex,
                     commandBuffer: commandBuffer,
@@ -215,18 +266,58 @@ public final class MetalWaterRenderer {
             sceneInput = fallbackPixelTexture
         }
 
-        let waterPass = MTLRenderPassDescriptor()
-        waterPass.colorAttachments[0].texture = targetTexture
-        waterPass.colorAttachments[0].loadAction = .clear
-        waterPass.colorAttachments[0].clearColor = MTLClearColorMake(0, 0, 0, 0)
-        waterPass.colorAttachments[0].storeAction = .store
+        let causticHeight = max(1, Self.causticWidth * height / width)
+        guard let causticTex = transientTexture(.caustics, width: Self.causticWidth, height: causticHeight) else { return }
+        encodeCaustics(into: causticTex, commandBuffer: commandBuffer, uniforms: effectiveUniforms)
 
-        guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: waterPass) else { return }
+        let burstActive = uniforms.rippleProgress > 0.001 && uniforms.rippleProgress < 1.0
+        let waterTex = burstActive ? transientTexture(.water, width: width, height: height) : nil
+
+        guard let encoder = commandBuffer.makeRenderCommandEncoder(
+            descriptor: Self.passDescriptor(target: waterTex ?? targetTexture)
+        ) else { return }
+        var pixelUV = SIMD2<Float>(1.0 / Float(width), 1.0 / Float(height))
         encoder.setRenderPipelineState(waterPipeline)
         encoder.setFragmentTexture(sceneInput, index: 0)
+        encoder.setFragmentTexture(causticTex, index: 1)
         encoder.setFragmentBytes(&effectiveUniforms, length: MemoryLayout<WaterUniforms>.stride, index: 0)
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+
+        encoder.setRenderPipelineState(sprayPipeline)
+        encoder.setVertexBytes(&effectiveUniforms, length: MemoryLayout<WaterUniforms>.stride, index: 0)
+        encoder.setVertexBytes(&pixelUV, length: MemoryLayout<SIMD2<Float>>.stride, index: 1)
+        encoder.drawPrimitives(
+            type: .triangleStrip,
+            vertexStart: 0,
+            vertexCount: 4,
+            instanceCount: Self.sprayDropletCount
+        )
         encoder.endEncoding()
+
+        guard let waterTex, let burstEncoder = commandBuffer.makeRenderCommandEncoder(
+            descriptor: Self.passDescriptor(target: targetTexture)
+        ) else { return }
+        burstEncoder.setRenderPipelineState(copyBackdropPipeline)
+        burstEncoder.setFragmentTexture(waterTex, index: 0)
+        burstEncoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+
+        var counts = Self.burstBubbleCounts
+        burstEncoder.setRenderPipelineState(burstPipeline)
+        burstEncoder.setVertexBytes(&effectiveUniforms, length: MemoryLayout<WaterUniforms>.stride, index: 0)
+        burstEncoder.setVertexBytes(&counts, length: MemoryLayout<SIMD2<UInt32>>.stride, index: 1)
+        burstEncoder.setVertexBytes(&pixelUV, length: MemoryLayout<SIMD2<Float>>.stride, index: 2)
+        burstEncoder.setFragmentBytes(&effectiveUniforms, length: MemoryLayout<WaterUniforms>.stride, index: 0)
+        burstEncoder.drawPrimitives(
+            type: .triangleStrip,
+            vertexStart: 0,
+            vertexCount: 4,
+            instanceCount: Int(counts.x + counts.y)
+        )
+        burstEncoder.endEncoding()
+    }
+
+    public func releaseTransientTextures() {
+        transientTextures.removeAll()
     }
 
     public func renderOffscreen(
@@ -384,20 +475,89 @@ public final class MetalWaterRenderer {
         encoder.endEncoding()
     }
 
-    private func ensureSceneTexture(width: Int, height: Int) -> MTLTexture? {
-        if let existing = sceneTexture, existing.width == width, existing.height == height {
-            return existing
-        }
+    private func encodeCaustics(into target: MTLTexture, commandBuffer: MTLCommandBuffer, uniforms: WaterUniforms) {
+        guard let encoder = commandBuffer.makeRenderCommandEncoder(
+            descriptor: Self.passDescriptor(target: target)
+        ) else { return }
+        var uniforms = uniforms
+        var grid = Self.causticGrid
+        var pixelUV = SIMD2<Float>(1.0 / Float(target.width), 1.0 / Float(target.height))
+        encoder.setRenderPipelineState(causticPipeline)
+        encoder.setVertexBytes(&uniforms, length: MemoryLayout<WaterUniforms>.stride, index: 0)
+        encoder.setVertexBytes(&grid, length: MemoryLayout<SIMD2<UInt32>>.stride, index: 1)
+        encoder.setFragmentBytes(&uniforms, length: MemoryLayout<WaterUniforms>.stride, index: 0)
+        encoder.setFragmentBytes(&pixelUV, length: MemoryLayout<SIMD2<Float>>.stride, index: 1)
+        encoder.drawIndexedPrimitives(
+            type: .triangle,
+            indexCount: causticIndexBuffer.length / MemoryLayout<UInt16>.stride,
+            indexType: .uint16,
+            indexBuffer: causticIndexBuffer,
+            indexBufferOffset: 0,
+            instanceCount: 3
+        )
+        encoder.endEncoding()
+    }
+
+    private func encodeClear(of target: MTLTexture, commandBuffer: MTLCommandBuffer) {
+        commandBuffer.makeRenderCommandEncoder(descriptor: Self.passDescriptor(target: target))?.endEncoding()
+    }
+
+    private func transientTexture(_ role: TransientTextureKey.Role, width: Int, height: Int) -> MTLTexture? {
+        let key = TransientTextureKey(role: role, width: width, height: height)
+        if let existing = transientTextures[key] { return existing }
         let desc = MTLTextureDescriptor.texture2DDescriptor(
-            pixelFormat: .bgra8Unorm,
+            pixelFormat: role == .caustics ? .rg11b10Float : .bgra8Unorm,
             width: width,
             height: height,
             mipmapped: false
         )
         desc.usage = [.renderTarget, .shaderRead]
         desc.storageMode = .private
-        sceneTexture = device.makeTexture(descriptor: desc)
-        return sceneTexture
+        let texture = device.makeTexture(descriptor: desc)
+        transientTextures[key] = texture
+        return texture
+    }
+
+    private static func passDescriptor(target: MTLTexture) -> MTLRenderPassDescriptor {
+        let pass = MTLRenderPassDescriptor()
+        pass.colorAttachments[0].texture = target
+        pass.colorAttachments[0].loadAction = .clear
+        pass.colorAttachments[0].clearColor = MTLClearColorMake(0, 0, 0, 0)
+        pass.colorAttachments[0].storeAction = .store
+        return pass
+    }
+
+    private static func makeParticlePipeline(
+        device: MTLDevice,
+        vertex: MTLFunction,
+        fragment: MTLFunction
+    ) throws -> MTLRenderPipelineState {
+        let desc = MTLRenderPipelineDescriptor()
+        desc.vertexFunction = vertex
+        desc.fragmentFunction = fragment
+        desc.colorAttachments[0].pixelFormat = .bgra8Unorm
+        desc.colorAttachments[0].isBlendingEnabled = true
+        desc.colorAttachments[0].sourceRGBBlendFactor = .one
+        desc.colorAttachments[0].destinationRGBBlendFactor = .oneMinusSourceAlpha
+        desc.colorAttachments[0].sourceAlphaBlendFactor = .one
+        desc.colorAttachments[0].destinationAlphaBlendFactor = .oneMinusSourceAlpha
+        return try device.makeRenderPipelineState(descriptor: desc)
+    }
+
+    private static func causticIndices() -> [UInt16] {
+        let columns = Int(causticGrid.x)
+        let rows = Int(causticGrid.y)
+        let rowStride = columns + 1
+        var indices: [UInt16] = []
+        indices.reserveCapacity(columns * rows * 6)
+        for y in 0..<rows {
+            for x in 0..<columns {
+                let a = y * rowStride + x
+                let c = a + rowStride
+                indices += [a, a + 1, c, a + 1, c + 1, c].map(UInt16.init)
+            }
+        }
+        return indices
     }
 
     private static func loadLibrary(device: MTLDevice) throws -> MTLLibrary {

@@ -203,6 +203,7 @@ final class OverlayWindowManager {
             slot.buoyancy.reset()
             slot.window.orderOut(nil)
         }
+        renderer.releaseTransientTextures()
     }
 
     func renderFrame(
@@ -217,8 +218,8 @@ final class OverlayWindowManager {
         let stateByID = Dictionary(uniqueKeysWithValues: states.map { ($0.displayID, $0) })
         let screens = NSScreen.screens
         let primaryFrame = screens.first?.frame ?? CGRect(x: 0, y: 0, width: 1512, height: 982)
-        // Global origin of the centered camera circle on the primary display (AppKit bottom-up coords)
-        let globalOrigin = CGPoint(x: primaryFrame.midX, y: primaryFrame.midY)
+        // HUD layout places the camera circle 11 pt above the primary display's center (AppKit bottom-up coords)
+        let globalOrigin = CGPoint(x: primaryFrame.midX, y: primaryFrame.midY + 11.0)
 
         // Farthest corner distance across ALL connected displays so one unbroken ripple sweeps across every monitor
         var globalMaxRadius: CGFloat = 1.0
