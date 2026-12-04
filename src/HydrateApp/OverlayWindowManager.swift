@@ -218,8 +218,8 @@ final class OverlayWindowManager {
         let stateByID = Dictionary(uniqueKeysWithValues: states.map { ($0.displayID, $0) })
         let screens = NSScreen.screens
         let primaryFrame = screens.first?.frame ?? CGRect(x: 0, y: 0, width: 1512, height: 982)
-        // HUD layout places the camera circle 11 pt above the primary display's center (AppKit bottom-up coords)
-        let globalOrigin = CGPoint(x: primaryFrame.midX, y: primaryFrame.midY + 11.0)
+        // HUD layout places the 434pt camera ring 12 pt above the primary display's center (AppKit bottom-up coords)
+        let globalOrigin = CGPoint(x: primaryFrame.midX, y: primaryFrame.midY + 12.0)
 
         // Farthest corner distance across ALL connected displays so one unbroken ripple sweeps across every monitor
         var globalMaxRadius: CGFloat = 1.0
@@ -237,7 +237,7 @@ final class OverlayWindowManager {
         }
         globalMaxRadius += 160.0
 
-        let cameraEdgeRadiusPts: CGFloat = 168.0
+        let cameraEdgeRadiusPts: CGFloat = 225.0
         let startNormRadius = Float(cameraEdgeRadiusPts / globalMaxRadius)
         let unitH = Float(primaryFrame.height / globalMaxRadius)
 
