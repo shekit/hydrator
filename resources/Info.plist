@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleDevelopmentRegion</key>
+    <string>en</string>
+    <key>CFBundleExecutable</key>
+    <string>HydrateApp</string>
+    <key>CFBundleIdentifier</key>
+    <string>com.hydratemac.app</string>
+    <key>CFBundleInfoDictionaryVersion</key>
+    <string>6.0</string>
+    <key>CFBundleName</key>
+    <string>HydrateMac</string>
+    <key>CFBundleDisplayName</key>
+    <string>HydrateMac</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>1.0.0</string>
+    <key>CFBundleVersion</key>
+    <string>1</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>14.0</string>
+    <key>LSUIElement</key>
+    <true/>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+    <key>NSCameraUsageDescription</key>
+    <string>HydrateMac activates your camera only while the hydration overlay is full to detect when you drink from a bottle or cup and automatically drain the water.</string>
+    <key>NSScreenCaptureUsageDescription</key>
+    <string>HydrateMac captures your desktop and visible windows during reminders to render realistic underwater refraction and floating window buoyancy.</string>
+</dict>
+</plist>

@@ -8,7 +8,9 @@ let package = Package(
     ],
     products: [
         .library(name: "HydrateCore", targets: ["HydrateCore"]),
-        .library(name: "HydrateVision", targets: ["HydrateVision"])
+        .library(name: "HydrateVision", targets: ["HydrateVision"]),
+        .library(name: "HydrateAppCore", targets: ["HydrateAppCore"]),
+        .executable(name: "HydrateApp", targets: ["HydrateApp"])
     ],
     targets: [
         .target(
@@ -35,6 +37,29 @@ let package = Package(
                 .linkedFramework("CoreGraphics")
             ]
         ),
+        .target(
+            name: "HydrateAppCore",
+            dependencies: ["HydrateCore", "HydrateVision"],
+            path: "src/HydrateAppCore",
+            linkerSettings: [
+                .linkedFramework("ScreenCaptureKit"),
+                .linkedFramework("AVFoundation"),
+                .linkedFramework("Metal"),
+                .linkedFramework("CoreGraphics")
+            ]
+        ),
+        .executableTarget(
+            name: "HydrateApp",
+            dependencies: ["HydrateCore", "HydrateVision", "HydrateAppCore"],
+            path: "src/HydrateApp",
+            linkerSettings: [
+                .linkedFramework("AppKit"),
+                .linkedFramework("SwiftUI"),
+                .linkedFramework("MetalKit"),
+                .linkedFramework("AVFoundation"),
+                .linkedFramework("ScreenCaptureKit")
+            ]
+        ),
         .testTarget(
             name: "HydrateCoreTests",
             dependencies: ["HydrateCore"],
@@ -44,6 +69,11 @@ let package = Package(
             name: "HydrateVisionTests",
             dependencies: ["HydrateVision"],
             path: "tests/HydrateVisionTests"
+        ),
+        .testTarget(
+            name: "HydrateAppCoreTests",
+            dependencies: ["HydrateAppCore", "HydrateCore", "HydrateVision"],
+            path: "tests/HydrateAppCoreTests"
         )
     ]
 )
