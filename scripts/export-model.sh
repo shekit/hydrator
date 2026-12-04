@@ -8,7 +8,9 @@ mkdir -p "$WORK_DIR" "$OUT_DIR"
 
 export YOLO_CONFIG_DIR="$WORK_DIR/ultralytics-cfg"
 export TORCH_HOME="$WORK_DIR/torch-cache"
-mkdir -p "$YOLO_CONFIG_DIR" "$TORCH_HOME"
+export UV_CACHE_DIR="$WORK_DIR/uv-cache"
+export TMPDIR="$WORK_DIR/tmp"
+mkdir -p "$YOLO_CONFIG_DIR" "$TORCH_HOME" "$UV_CACHE_DIR" "$TMPDIR"
 
 cd "$WORK_DIR"
 
