@@ -1,4 +1,6 @@
 import CoreGraphics
+import CoreMedia
+import CoreVideo
 import Foundation
 import HydrateCore
 import Metal
@@ -24,11 +26,36 @@ public struct DisplayCaptureSnapshot {
     }
 }
 
+private final class DisplayLiveStreamOutput: NSObject, SCStreamOutput {
+    let displayID: UInt32
+    private let onFrame: (UInt32, CVPixelBuffer) -> Void
+
+    init(displayID: UInt32, onFrame: @escaping (UInt32, CVPixelBuffer) -> Void) {
+        self.displayID = displayID
+        self.onFrame = onFrame
+    }
+
+    func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
+        guard type == .screen, sampleBuffer.isValid, let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else {
+            return
+        }
+        onFrame(displayID, pixelBuffer)
+    }
+}
+
 public final class ScreenCaptureService {
     private let renderer: MetalWaterRenderer
+    private let streamQueue = DispatchQueue(label: "com.hydratemac.screencapture.stream", qos: .userInteractive)
+    private let textureLock = NSLock()
+    private var textureCache: CVMetalTextureCache?
+    private var liveCVTextures: [UInt32: CVMetalTexture] = [:]
+    private var liveMetalTextures: [UInt32: MTLTexture] = [:]
+    private var activeStreams: [SCStream] = []
+    private var streamOutputs: [DisplayLiveStreamOutput] = []
 
     public init(renderer: MetalWaterRenderer) {
         self.renderer = renderer
+        CVMetalTextureCacheCreate(kCFAllocatorDefault, nil, renderer.device, nil, &textureCache)
     }
 
     public static func hasScreenRecordingPermission() -> Bool {
@@ -40,11 +67,36 @@ public final class ScreenCaptureService {
         CGRequestScreenCaptureAccess()
     }
 
+    public func liveBackdropTexture(for displayID: UInt32) -> MTLTexture? {
+        textureLock.lock()
+        defer { textureLock.unlock() }
+        return liveMetalTextures[displayID]
+    }
+
+    public func stopLiveStreams() {
+        let streamsToStop = activeStreams
+        activeStreams.removeAll()
+        streamOutputs.removeAll()
+
+        textureLock.lock()
+        liveMetalTextures.removeAll()
+        liveCVTextures.removeAll()
+        textureLock.unlock()
+
+        for stream in streamsToStop {
+            Task {
+                try? await stream.stopCapture()
+            }
+        }
+    }
+
     public func captureDisplays(
         displayIDs: [UInt32],
         includeRefraction: Bool,
         includeFloatingWindows: Bool
     ) async -> [UInt32: DisplayCaptureSnapshot] {
+        stopLiveStreams()
+
         var snapshots: [UInt32: DisplayCaptureSnapshot] = [:]
         for id in displayIDs {
             snapshots[id] = .empty(displayID: id)
@@ -60,6 +112,9 @@ public final class ScreenCaptureService {
             let myBundleID = Bundle.main.bundleIdentifier
             let ownApps = content.applications.filter { app in
                 app.processID == myPID || (myBundleID != nil && app.bundleIdentifier == myBundleID)
+            }
+            let ownWindows = content.windows.filter { win in
+                ownApps.contains(where: { $0.processID == win.owningApplication?.processID })
             }
 
             let windowDescriptors: [CapturableWindowDescriptor] = content.windows.map { win in
@@ -88,10 +143,6 @@ public final class ScreenCaptureService {
                     )
                     let selectedSCWindows = selected.compactMap { scWindowByID[$0.descriptor.windowID] }
 
-                    let ownWindows = content.windows.filter { win in
-                        ownApps.contains(where: { $0.processID == win.owningApplication?.processID })
-                    }
-                    // Exclude own overlay windows and captured floating windows so wallpaper stays intact without ghosts
                     let cleanBackdropFilter = SCContentFilter(
                         display: scDisplay,
                         excludingWindows: ownWindows + selectedSCWindows
@@ -119,6 +170,13 @@ public final class ScreenCaptureService {
                         }
                     }
 
+                    await startLiveBackdropStream(
+                        displayID: displayID,
+                        filter: cleanBackdropFilter,
+                        width: targetWidth,
+                        height: targetHeight
+                    )
+
                     snapshots[displayID] = DisplayCaptureSnapshot(
                         displayID: displayID,
                         backdropTexture: backdropTex,
@@ -135,6 +193,12 @@ public final class ScreenCaptureService {
                         width: targetWidth,
                         height: targetHeight
                     )
+                    await startLiveBackdropStream(
+                        displayID: displayID,
+                        filter: filter,
+                        width: targetWidth,
+                        height: targetHeight
+                    )
                     snapshots[displayID] = DisplayCaptureSnapshot(
                         displayID: displayID,
                         backdropTexture: backdropTex,
@@ -143,11 +207,67 @@ public final class ScreenCaptureService {
                 }
             }
         } catch {
-            // Permission revoked or capture unavailable: fall back cleanly to translucent water mode
             return snapshots
         }
 
         return snapshots
+    }
+
+    private func startLiveBackdropStream(
+        displayID: UInt32,
+        filter: SCContentFilter,
+        width: Int,
+        height: Int
+    ) async {
+        let cfg = SCStreamConfiguration()
+        cfg.width = width
+        cfg.height = height
+        cfg.pixelFormat = kCVPixelFormatType_32BGRA
+        cfg.minimumFrameInterval = CMTime(value: 1, timescale: 30)
+        cfg.queueDepth = 3
+        cfg.showsCursor = false
+        cfg.capturesAudio = false
+
+        let stream = SCStream(filter: filter, configuration: cfg, delegate: nil)
+        let output = DisplayLiveStreamOutput(displayID: displayID) { [weak self] id, pixelBuffer in
+            self?.ingestLiveFrame(displayID: id, pixelBuffer: pixelBuffer)
+        }
+        do {
+            try stream.addStreamOutput(output, type: .screen, sampleHandlerQueue: streamQueue)
+            try await stream.startCapture()
+            activeStreams.append(stream)
+            streamOutputs.append(output)
+        } catch {
+            // Live stream is best-effort on top of the initial backdrop snapshot
+        }
+    }
+
+    private func ingestLiveFrame(displayID: UInt32, pixelBuffer: CVPixelBuffer) {
+        guard let cache = textureCache else { return }
+        let width = CVPixelBufferGetWidth(pixelBuffer)
+        let height = CVPixelBufferGetHeight(pixelBuffer)
+        guard width > 0, height > 0 else { return }
+
+        var cvTexOut: CVMetalTexture?
+        let status = CVMetalTextureCacheCreateTextureFromImage(
+            kCFAllocatorDefault,
+            cache,
+            pixelBuffer,
+            nil,
+            .bgra8Unorm,
+            width,
+            height,
+            0,
+            &cvTexOut
+        )
+        guard status == kCVReturnSuccess, let cvTex = cvTexOut, let mtlTex = CVMetalTextureGetTexture(cvTex) else {
+            return
+        }
+
+        textureLock.lock()
+        liveCVTextures[displayID] = cvTex
+        liveMetalTextures[displayID] = mtlTex
+        textureLock.unlock()
     }
 
     private func captureImageTexture(

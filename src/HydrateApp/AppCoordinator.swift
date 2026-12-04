@@ -61,6 +61,7 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         cameraService?.stopDetection()
+        captureService?.stopLiveStreams()
         if let monitor = globalKeyMonitor { NSEvent.removeMonitor(monitor) }
         if let monitor = localKeyMonitor { NSEvent.removeMonitor(monitor) }
     }
@@ -84,6 +85,7 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
             switch newState {
             case .idle:
                 self.stopAnimationLoop()
+                self.captureService.stopLiveStreams()
                 self.hudController.hide()
                 self.overlayManager.hideOverlays()
                 self.updateStatusTitle()
@@ -225,7 +227,10 @@ final class AppCoordinator: NSObject, NSApplicationDelegate {
                 states: states,
                 elapsedTime: self.shaderElapsed,
                 refractionEnabled: self.sessionController.settings.refractionEnabled,
-                floatingWindowsEnabled: self.sessionController.settings.floatingWindowsEnabled
+                floatingWindowsEnabled: self.sessionController.settings.floatingWindowsEnabled,
+                liveBackdropProvider: { [weak self] displayID in
+                    self?.captureService.liveBackdropTexture(for: displayID)
+                }
             )
         }
         RunLoop.main.add(timer, forMode: .common)

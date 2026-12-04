@@ -12,6 +12,7 @@ final class DisplayOverlaySlot: NSObject, MTKViewDelegate {
     let buoyancy: BuoyancyEngine
 
     var captureSnapshot: DisplayCaptureSnapshot
+    var liveBackdropTexture: MTLTexture?
     var currentFillLevel: Float = 0
     var currentTurbulence: Float = 0.25
     var currentTime: Float = 0
@@ -93,7 +94,8 @@ final class DisplayOverlaySlot: NSObject, MTKViewDelegate {
             }
         }
 
-        let hasBackdrop = refractionEnabled && (captureSnapshot.backdropTexture != nil)
+        let activeBackdrop = liveBackdropTexture ?? captureSnapshot.backdropTexture
+        let hasBackdrop = refractionEnabled && (activeBackdrop != nil)
         let uniforms = WaterUniforms(
             time: currentTime,
             fillLevel: currentFillLevel,
@@ -108,7 +110,7 @@ final class DisplayOverlaySlot: NSObject, MTKViewDelegate {
             into: drawable.texture,
             commandBuffer: cmd,
             uniforms: uniforms,
-            backdropTexture: hasBackdrop ? captureSnapshot.backdropTexture : nil,
+            backdropTexture: hasBackdrop ? activeBackdrop : nil,
             floatingWindows: renderItems
         )
         cmd.present(drawable)
@@ -188,6 +190,7 @@ final class OverlayWindowManager {
         for slot in slots.values {
             slot.currentFillLevel = 0
             slot.captureSnapshot = .empty(displayID: slot.displayID)
+            slot.liveBackdropTexture = nil
             slot.buoyancy.reset()
             slot.window.orderOut(nil)
         }
@@ -197,7 +200,8 @@ final class OverlayWindowManager {
         states: [ScreenWaterState],
         elapsedTime: Float,
         refractionEnabled: Bool,
-        floatingWindowsEnabled: Bool
+        floatingWindowsEnabled: Bool,
+        liveBackdropProvider: (UInt32) -> MTLTexture? = { _ in nil }
     ) {
         guard isVisible else { return }
         let stateByID = Dictionary(uniqueKeysWithValues: states.map { ($0.displayID, $0) })
@@ -210,6 +214,7 @@ final class OverlayWindowManager {
             slot.currentTime = elapsedTime
             slot.refractionEnabled = refractionEnabled
             slot.floatingWindowsEnabled = floatingWindowsEnabled
+            slot.liveBackdropTexture = liveBackdropProvider(id)
             slot.mtkView.draw()
         }
     }

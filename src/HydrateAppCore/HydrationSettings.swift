@@ -72,11 +72,27 @@ public final class HydrationSettingsStore {
         } else if let envDir = environment["HYDRATE_DATA_DIR"], !envDir.trimmingCharacters(in: .whitespaces).isEmpty {
             baseDir = URL(fileURLWithPath: envDir, isDirectory: true)
         } else {
-            let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-                ?? URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
-            baseDir = appSupport.appendingPathComponent("HydrateMac", isDirectory: true)
+            // Keep runtime data inside the project folder (`data/`) when launched from a project tree
+            let cwd = URL(fileURLWithPath: FileManager.default.currentDirectoryPath, isDirectory: true)
+            let repoDataDir = Self.findProjectDataDirectory(startingAt: Bundle.main.bundleURL)
+                ?? Self.findProjectDataDirectory(startingAt: cwd)
+            baseDir = repoDataDir ?? cwd.appendingPathComponent("data", isDirectory: true)
         }
         self.fileURL = baseDir.appendingPathComponent("settings.json")
+    }
+
+    private static func findProjectDataDirectory(startingAt url: URL) -> URL? {
+        var current = url.standardizedFileURL
+        for _ in 0..<6 {
+            let pkg = current.appendingPathComponent("Package.swift")
+            if FileManager.default.fileExists(atPath: pkg.path) {
+                return current.appendingPathComponent("data", isDirectory: true)
+            }
+            let parent = current.deletingLastPathComponent()
+            if parent.path == current.path { break }
+            current = parent
+        }
+        return nil
     }
 
     public func load(now: Date = Date()) -> HydrationSettings {
