@@ -14,3 +14,16 @@
   - Offscreen Metal pipeline renders transparent `0.0`, mid `0.5` with refraction/reflections/caustics, full `1.0`, and translucent fallback without GPU errors.
 - **Waiting on you:** None (continuing autonomously to Phase 2).
 - **Review:** `FAIL` on first run (`harness/evaluations/P1-20261204-002220.md`) for one test-evidence mismatch (`0.58` vs contracted `0.5`); fixed in commit `e955762` with 9/9 tests and `HYGIENE OK`.
+
+## Phase 2 (`P2`) — On-Device CoreML YOLO11n + Vision Drinking Detection
+- **Built:** `scripts/export-model.sh`, `resources/Models/yolo11n.mlmodelc`, `src/HydrateVision/BottleDetector.swift`, `DrinkDetectionTracker.swift`, `VisionDrinkDetector.swift`, and `tests/HydrateVisionTests/DrinkDetectionTests.swift` (5 tests).
+- **Took:** ~4 minutes total (CoreML export + Swift build/test + 46s independent review + isolation fix).
+- **Try it:**
+  | Action | Expected result |
+  | :--- | :--- |
+  | `swift test --filter HydrateVisionTests` | 5/5 tests pass in ~0.35s including live CoreML YOLO11n + Vision inference |
+- **Scenarios:**
+  - Compiled `yolo11n.mlmodelc` loads on Apple Silicon and runs end-to-end through `VNCoreMLRequest` + BodyPose + HandPose.
+  - Holding a bottle away from the face produces 0% progress; holding it at the mouth for >=1.5s confirms drinking and preserves progress across brief face occlusion and frame drops.
+- **Waiting on you:** None (continuing autonomously to Phase 3).
+- **Review:** `FAIL` on first run (`harness/evaluations/P2-20261204-002657.md`) for unredirected `UV_CACHE_DIR`/`TMPDIR` in `export-model.sh`; fixed in commit `a41fa32` with 14/14 tests and `HYGIENE OK`.

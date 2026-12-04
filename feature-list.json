@@ -66,8 +66,8 @@
             "BottleDetector filters COCO drinkware classes (bottle, cup, wine glass) above confidence threshold with normalized coordinates"
           ],
           "risk": "medium",
-          "status": "failing",
-          "evidence": null
+          "status": "passing",
+          "evidence": "harness/evaluations/P2-20261204-002657.md; fix commit a41fa32; .harness/runs/p2-verify/swift-test.log"
         },
         {
           "id": "P2.2",
@@ -78,8 +78,8 @@
             "Holding a bottle at the mouth zone for >=1.5s (including brief <=0.4s face occlusion) transitions to confirmed and triggers drain"
           ],
           "risk": "medium",
-          "status": "failing",
-          "evidence": null
+          "status": "passing",
+          "evidence": "harness/evaluations/P2-20261204-002657.md; fix commit a41fa32; .harness/runs/p2-verify/swift-test.log"
         }
       ]
     },
