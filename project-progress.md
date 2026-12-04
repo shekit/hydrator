@@ -1,5 +1,11 @@
 # HydrateMac — Project Progress
 
+## 2026-12-03 — Softer Rise + Watery Explosion (branch `water-quality-sound`)
+- Listener feedback: use the softer rise and the lake-wave drain; make the explosion quieter or more watery.
+- Rise: flood water under a reversed shore wave, so it swells in. Same clips and balance as the approved preview.
+- Explosion: the generated body keeps its shape with a lower boom (0.78 to 0.30) and without its two tuned notes; a real splash and scuba bubbles are blended in. Loudness is -21.9 to -23.3 LUFS across 8 takes (was -17.5). SoundAnalysis across 8 takes: water 0.20 to 0.44, synth/instrument 0.61 to 0.35.
+- Verified: 31/31 tests, `HYGIENE OK`, release build of `HydrateApp` in `.harness/`. `dist/` was not rebuilt.
+
 ## 2026-12-03 — Sound Feedback Round (branch `water-quality-sound`)
 - Listener feedback: keep the generated explosion and the recorded underwater sound; the recorded drain sounded like a toilet flush; the rise is probably fine.
 - Explosion restored from `8bd14be` (`WaterBurstSynth`); seed 29 renders a byte-identical file. The app varies the seed on each play. Removed the recorded boom, splash and drain clips.

@@ -1,7 +1,7 @@
 import Foundation
 
 enum WaterBurstSynth {
-    static func burst(seed: UInt64) -> StereoSound {
+    static func body(seed: UInt64) -> StereoSound {
         var sound = StereoSound(duration: 2.8)
         var rng = SplitMix(seed: seed)
         var splash = [StateFilter(), StateFilter()]
@@ -19,9 +19,9 @@ enum WaterBurstSynth {
 
             func channel(_ c: Int) -> Float {
                 let n = rng.noise()
-                return splash[c].process(n, cutoff: 260.0 + 8_200.0 * exp(-5.2 * t), q: 0.8).low * splashEnv * 0.80
-                    + swirl[c].process(n, cutoff: swirlCentre, q: 1.6).band * swirlEnv * 0.50
-                    + boom * 0.78
+                return splash[c].process(n, cutoff: 260.0 + 8_200.0 * exp(-5.2 * t), q: 0.8).low * splashEnv * 0.30
+                    + swirl[c].process(n, cutoff: swirlCentre, q: 1.6).band * swirlEnv * 0.25
+                    + boom * 0.30
             }
             return (channel(0), channel(1))
         }
@@ -32,17 +32,11 @@ enum WaterBurstSynth {
                 to: &sound,
                 at: t,
                 frequency: (320.0 + 1_900.0 * pow(rng.unit(), 1.6)) * (1.0 + 0.25 * t),
-                gain: Float((0.05 + 0.13 * rng.unit()) * exp(-0.9 * t)),
+                gain: Float((0.02 + 0.05 * rng.unit()) * exp(-0.9 * t)),
                 pan: rng.unit(),
                 glide: 1.8
             )
         }
-        addBubble(to: &sound, at: 0.20, frequency: 587.0, gain: 0.26, pan: 0.38, glide: 2.6)
-        addBubble(to: &sound, at: 0.36, frequency: 880.0, gain: 0.22, pan: 0.62, glide: 2.6)
-
-        addReverb(to: &sound, mix: 0.24)
-        sound.fadeEdges(attack: 0.001, release: 0.5)
-        sound.normalize(peak: 0.85)
         return sound
     }
 
@@ -74,7 +68,7 @@ enum WaterBurstSynth {
         }
     }
 
-    private static func addReverb(to sound: inout StereoSound, mix: Float) {
+    static func addReverb(to sound: inout StereoSound, mix: Float) {
         var combs = [[1_557, 1_617, 1_491, 1_422], [1_580, 1_640, 1_514, 1_445]].map { $0.map { DampedComb(length: $0) } }
         var diffusers = [[225, 556], [248, 579]].map { $0.map { Allpass(length: $0) } }
         sound.transform { _, l, r in

@@ -26,16 +26,19 @@ clip() {
   echo "$name.m4a from $id: ${length}s, gain ${gain} dB"
 }
 
-clip rush-1       184301   8.00 10.00  50 rms  -20
-clip rush-2       801042  64.00  9.80 130 rms  -20
-clip rush-3       184301  22.00  9.50  50 rms  -20
+clip rush-1       801042  64.00  9.80 130 rms  -20
+clip rush-2       801042  44.50  9.80 130 rms  -20
+clip swell-1      803187  13.60  4.60 150 rms  -20
+clip splash-1     585744   0.23  3.10 140 peak  -1
+clip splash-2     585744   5.31  2.90 140 peak  -1
+clip splash-3     585744   9.82  2.80 140 peak  -1
+clip splash-4     529793   0.34  1.80 140 peak  -1
 clip bubbles-1    490661  10.00  5.20  80 rms  -20
 clip bubbles-2    490661  30.00  5.30  80 rms  -20
 clip bubbles-3    490661  40.30  4.80  80 rms  -20
 clip bubbles-4    490661  24.40  3.60  80 rms  -20
 clip recede-1     399232  10.50  4.60 150 rms  -20
 clip recede-2     399232  51.70  4.60 150 rms  -20
-clip recede-3     803187  13.60  4.60 150 rms  -20
 clip underwater-1 261002 142.00 23.40  40 rms  -20
 clip underwater-2 261002  42.50 23.40  40 rms  -20
 clip slosh-1      484187   0.20 23.40  50 rms  -20

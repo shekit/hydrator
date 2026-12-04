@@ -41,13 +41,6 @@ public struct StereoSound: Equatable, Sendable {
         transform { _, l, r in (l * gain, r * gain) }
     }
 
-    mutating func normalize(peak target: Float) {
-        let current = peak
-        guard current > 1e-6 else { return }
-        let gain = target / current
-        transform { _, l, r in (l * gain, r * gain) }
-    }
-
     mutating func mix(_ other: StereoSound) {
         for i in 0..<min(frameCount, other.frameCount) {
             add(i, left: other.left[i], right: other.right[i])
@@ -60,6 +53,11 @@ public struct StereoSound: Equatable, Sendable {
             let hz = cutoff(Double(i) / Double(Self.sampleRate))
             return (filters[0].low(l, cutoff: hz), filters[1].low(r, cutoff: hz))
         }
+    }
+
+    func reversed(first seconds: Double) -> StereoSound {
+        let count = min(frameCount, max(1, Int(seconds * Double(Self.sampleRate))))
+        return StereoSound(left: left[..<count].reversed(), right: right[..<count].reversed())
     }
 
     mutating func fadeEdges(attack: Double, release: Double) {
@@ -100,6 +98,8 @@ public struct StereoSound: Equatable, Sendable {
 
 public struct WaterSoundBank: Sendable {
     public let rush: [StereoSound]
+    public let swell: [StereoSound]
+    public let splash: [StereoSound]
     public let bubbles: [StereoSound]
     public let recede: [StereoSound]
     public let underwater: [StereoSound]
@@ -107,12 +107,16 @@ public struct WaterSoundBank: Sendable {
 
     public init(
         rush: [StereoSound],
+        swell: [StereoSound],
+        splash: [StereoSound],
         bubbles: [StereoSound],
         recede: [StereoSound],
         underwater: [StereoSound],
         slosh: [StereoSound]
     ) {
         self.rush = rush
+        self.swell = swell
+        self.splash = splash
         self.bubbles = bubbles
         self.recede = recede
         self.underwater = underwater
@@ -129,26 +133,40 @@ public enum WaterSoundMixer {
         let tail = 0.6
         let total = duration + tail
         var sound = StereoSound(duration: total)
-        let rushes = bank.rush.shuffled(using: &rng)
-        let flow: (Double) -> Float = { t in Float(0.14 + 0.86 * flowRate(min(t / duration, 1.0)).squareRoot()) }
-
-        addTake(of: rushes[0], to: &sound, rate: 0.95...1.05, using: &rng) { flow($0) }
-        addTake(of: rushes[rushes.count - 1], to: &sound, rate: 0.95...1.05, using: &rng) { 0.55 * flow($0) }
-        sound.lowPass { t in
-            let x = min(t / duration, 1.0)
-            return (5_000.0 + 11_000.0 * flowRate(x)) * (1.0 - 0.65 * smooth(0.84, 1.0, x))
+        addTake(of: pick(bank.rush, &rng), to: &sound, rate: 0.95...1.05, using: &rng) { t in
+            0.35 * ramp(0, 0.45 * duration, t) * (1 - ramp(0.85 * duration, total, t))
         }
-        addTake(of: pick(bank.bubbles, &rng), to: &sound, rate: 0.94...1.04, using: &rng) { t in
-            0.16 * Float(smooth(0.35, 0.95, t / duration))
-        }
+        sound.lowPass { _ in 5_000.0 }
 
-        sound.fadeEdges(attack: 0.10, release: tail)
-        sound.level(rms: 0.070, peakLimit: 0.70)
+        var wave = StereoSound(duration: total)
+        let incoming = pick(bank.swell, &rng).reversed(first: total * 0.95)
+        addTake(of: incoming, to: &wave, rate: 0.95...0.95, from: 0, using: &rng) { t in
+            0.75 * ramp(0, 0.25 * duration, t) * (1 - ramp(duration, total, t))
+        }
+        wave.lowPass { _ in 7_000.0 }
+        sound.mix(wave)
+
+        sound.fadeEdges(attack: 0.02, release: 0.02)
+        sound.level(rms: 0.052, peakLimit: 0.50)
         return sound
     }
 
-    public static func burst(using rng: inout some RandomNumberGenerator) -> StereoSound {
-        WaterBurstSynth.burst(seed: rng.next())
+    public static func burst(bank: WaterSoundBank, using rng: inout some RandomNumberGenerator) -> StereoSound {
+        var sound = WaterBurstSynth.body(seed: rng.next())
+        var splash = StereoSound(duration: sound.duration)
+        addTake(of: pick(bank.splash, &rng), to: &splash, rate: 0.92...1.0, wander: 0, using: &rng) { _ in 0.75 }
+        splash.lowPass { 4_500.0 + 8_000.0 * exp(-3.0 * $0) }
+        sound.mix(splash)
+
+        let takes = bank.bubbles.shuffled(using: &rng)
+        let rise: (Double, Double) -> Float = { t, decay in Float(smooth(0.02, 0.22, t) * exp(-decay * t)) }
+        addTake(of: takes[0], to: &sound, rate: 0.94...1.04, using: &rng) { 1.25 * rise($0, 0.70) }
+        addTake(of: takes[takes.count - 1], to: &sound, rate: 0.84...0.92, using: &rng) { 0.80 * rise($0, 0.9) }
+
+        WaterBurstSynth.addReverb(to: &sound, mix: 0.16)
+        sound.fadeEdges(attack: 0.004, release: 0.9)
+        sound.level(rms: 0.056, peakLimit: 0.50)
+        return sound
     }
 
     public static func drain(
@@ -215,9 +233,8 @@ public enum WaterSoundMixer {
         takes[Int.random(in: 0..<takes.count, using: &rng)]
     }
 
-    private static func flowRate(_ x: Double) -> Double {
-        let c = x < 0.5 ? x : 1.0 - x
-        return min(4.0 * c * c, 1.0)
+    private static func ramp(_ start: Double, _ end: Double, _ t: Double) -> Float {
+        Float(min(max((t - start) / (end - start), 0.0), 1.0))
     }
 
     private static func smooth(_ edge0: Double, _ edge1: Double, _ x: Double) -> Double {

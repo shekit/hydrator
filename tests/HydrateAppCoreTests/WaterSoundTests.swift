@@ -15,7 +15,7 @@ final class WaterSoundTests: XCTestCase {
             var rng = SeededGenerator(state: seed)
             let fill = WaterSoundMixer.fill(duration: 2.0, bank: bank, using: &rng)
             let drain = WaterSoundMixer.drain(duration: 1.2, bank: bank, using: &rng)
-            let burst = WaterSoundMixer.burst(using: &rng)
+            let burst = WaterSoundMixer.burst(bank: bank, using: &rng)
 
             XCTAssertEqual(fill.duration, 2.6, accuracy: 0.01)
             XCTAssertEqual(drain.duration, 2.1, accuracy: 0.01)
@@ -31,16 +31,17 @@ final class WaterSoundTests: XCTestCase {
             var first = SeededGenerator(state: seed)
             var second = SeededGenerator(state: seed)
             XCTAssertEqual(
-                WaterSoundMixer.burst(using: &first),
-                WaterSoundMixer.burst(using: &second)
+                WaterSoundMixer.burst(bank: bank, using: &first),
+                WaterSoundMixer.burst(bank: bank, using: &second)
             )
         }
     }
 
     func testBurstLandsWithTheSplash() throws {
+        let bank = try Self.bank.get()
         for seed in UInt64(1)...6 {
             var rng = SeededGenerator(state: seed)
-            let burst = WaterSoundMixer.burst(using: &rng)
+            let burst = WaterSoundMixer.burst(bank: bank, using: &rng)
             let window = StereoSound.sampleRate / 20
             let energy = stride(from: 0, to: burst.frameCount - window, by: window).map { start in
                 burst.left[start..<(start + window)].reduce(0) { $0 + $1 * $1 }
@@ -63,8 +64,8 @@ final class WaterSoundTests: XCTestCase {
             WaterSoundMixer.fill(duration: 2.0, bank: bank, using: &rng)
         )
         XCTAssertNotEqual(
-            WaterSoundMixer.burst(using: &rng),
-            WaterSoundMixer.burst(using: &rng)
+            WaterSoundMixer.burst(bank: bank, using: &rng),
+            WaterSoundMixer.burst(bank: bank, using: &rng)
         )
     }
 
@@ -81,9 +82,10 @@ final class WaterSoundTests: XCTestCase {
         }
     }
 
-    func testWavDataIsWellFormed() {
+    func testWavDataIsWellFormed() throws {
+        let bank = try Self.bank.get()
         var rng = SeededGenerator(state: 3)
-        let sound = WaterSoundMixer.burst(using: &rng)
+        let sound = WaterSoundMixer.burst(bank: bank, using: &rng)
         let data = sound.wavData()
         XCTAssertEqual(data.count, 44 + sound.frameCount * 4)
         XCTAssertEqual(String(decoding: data.prefix(4), as: UTF8.self), "RIFF")
