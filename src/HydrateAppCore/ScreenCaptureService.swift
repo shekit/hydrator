@@ -98,9 +98,7 @@ public final class ScreenCaptureService {
     ) async -> [UInt32: DisplayCaptureSnapshot] {
         stopLiveStreams()
 
-        stateLock.lock()
-        let generation = captureGeneration
-        stateLock.unlock()
+        let generation = stateLock.withLock { captureGeneration }
 
         var snapshots: [UInt32: DisplayCaptureSnapshot] = [:]
         for id in displayIDs {
@@ -134,9 +132,36 @@ public final class ScreenCaptureService {
             }
             let scWindowByID = Dictionary(uniqueKeysWithValues: content.windows.map { ($0.windowID, $0) })
             let targetDisplays = content.displays.filter { displayIDs.contains($0.displayID) }
+            guard let firstDisplay = targetDisplays.first else {
+                return snapshots
+            }
+
+            // Run ONE sequential capture first so macOS Sequoia's periodic consent dialog
+            // can never stack multiple duplicate prompts across parallel display/window tasks.
+            let firstSelected = includeFloatingWindows
+                ? ScreenCaptureGeometry.selectFloatingWindows(
+                    candidatesFrontToBack: windowDescriptors,
+                    displayFrame: firstDisplay.frame,
+                    excludingPID: myPID,
+                    excludingBundleID: myBundleID
+                )
+                : []
+            let firstFilter: SCContentFilter
+            if includeFloatingWindows {
+                let firstSelectedSC = firstSelected.compactMap { scWindowByID[$0.descriptor.windowID] }
+                firstFilter = SCContentFilter(display: firstDisplay, excludingWindows: ownWindows + firstSelectedSC)
+            } else {
+                firstFilter = SCContentFilter(display: firstDisplay, excludingApplications: ownApps, exceptingWindows: [])
+            }
+            let firstW = max(1, min(Int(firstDisplay.width), 2560))
+            let firstH = max(1, min(Int(firstDisplay.height), 1600))
+            guard let gateBackdrop = await captureImageTexture(filter: firstFilter, width: firstW, height: firstH) else {
+                return snapshots
+            }
 
             await withTaskGroup(of: (UInt32, DisplayCaptureSnapshot).self) { displayGroup in
                 for scDisplay in targetDisplays {
+                    let precomputed = (scDisplay.displayID == firstDisplay.displayID) ? gateBackdrop : nil
                     displayGroup.addTask { [self] in
                         let snapshot = await self.captureSingleDisplay(
                             scDisplay: scDisplay,
@@ -147,6 +172,7 @@ public final class ScreenCaptureService {
                             myPID: myPID,
                             myBundleID: myBundleID,
                             includeFloatingWindows: includeFloatingWindows,
+                            precomputedBackdrop: precomputed,
                             generation: generation
                         )
                         return (scDisplay.displayID, snapshot)
@@ -173,6 +199,7 @@ public final class ScreenCaptureService {
         myPID: Int32,
         myBundleID: String?,
         includeFloatingWindows: Bool,
+        precomputedBackdrop: MTLTexture?,
         generation: UInt64
     ) async -> DisplayCaptureSnapshot {
         let displayID = scDisplay.displayID
@@ -185,7 +212,12 @@ public final class ScreenCaptureService {
                 excludingApplications: ownApps,
                 exceptingWindows: []
             )
-            let backdropTex = await captureImageTexture(filter: filter, width: targetWidth, height: targetHeight)
+            let backdropTex: MTLTexture?
+            if let precomputedBackdrop {
+                backdropTex = precomputedBackdrop
+            } else {
+                backdropTex = await captureImageTexture(filter: filter, width: targetWidth, height: targetHeight)
+            }
             Task { [weak self] in
                 await self?.startLiveBackdropStream(
                     displayID: displayID,
@@ -215,17 +247,19 @@ public final class ScreenCaptureService {
             case window(Int, CapturedFloatingWindow?)
         }
 
-        var backdropTex: MTLTexture?
+        var backdropTex: MTLTexture? = precomputedBackdrop
         var indexedWindows: [(Int, CapturedFloatingWindow)] = []
 
         await withTaskGroup(of: CapturePart.self) { partGroup in
-            partGroup.addTask { [self] in
-                let tex = await self.captureImageTexture(
-                    filter: cleanBackdropFilter,
-                    width: targetWidth,
-                    height: targetHeight
-                )
-                return .backdrop(tex)
+            if precomputedBackdrop == nil {
+                partGroup.addTask { [self] in
+                    let tex = await self.captureImageTexture(
+                        filter: cleanBackdropFilter,
+                        width: targetWidth,
+                        height: targetHeight
+                    )
+                    return .backdrop(tex)
+                }
             }
 
             for (idx, item) in selected.enumerated() {
@@ -310,13 +344,14 @@ public final class ScreenCaptureService {
             try stream.addStreamOutput(output, type: .screen, sampleHandlerQueue: streamQueue)
             try await stream.startCapture()
 
-            stateLock.lock()
-            let stillCurrent = (captureGeneration == generation)
-            if stillCurrent {
-                activeStreams.append(stream)
-                streamOutputs.append(output)
+            let stillCurrent = stateLock.withLock { () -> Bool in
+                let current = (captureGeneration == generation)
+                if current {
+                    activeStreams.append(stream)
+                    streamOutputs.append(output)
+                }
+                return current
             }
-            stateLock.unlock()
 
             if !stillCurrent {
                 try? await stream.stopCapture()
