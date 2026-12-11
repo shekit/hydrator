@@ -43,6 +43,33 @@ private final class DisplayLiveStreamOutput: NSObject, SCStreamOutput {
     }
 }
 
+public enum ScreenCaptureCallbackBridge {
+    /// Safely bridges Objective-C `(Value?, Error?) -> Void` completion handlers
+    /// without hitting Swift's ObjC-async `brk #1` trap if macOS invokes the handler
+    /// with `(nil, nil)` or invokes it more than once.
+    public static func awaitOptionalResult<T>(
+        _ invoke: (@escaping (T?, (any Error)?) -> Void) -> Void
+    ) async -> T? {
+        await withCheckedContinuation { continuation in
+            let lock = NSLock()
+            var resumed = false
+            invoke { value, error in
+                let shouldResume = lock.withLock { () -> Bool in
+                    guard !resumed else { return false }
+                    resumed = true
+                    return true
+                }
+                guard shouldResume else { return }
+                if error != nil {
+                    continuation.resume(returning: nil)
+                } else {
+                    continuation.resume(returning: value)
+                }
+            }
+        }
+    }
+}
+
 public final class ScreenCaptureService {
     private let renderer: MetalWaterRenderer
     private let streamQueue = DispatchQueue(label: "com.hydratemac.screencapture.stream", qos: .userInteractive)
@@ -109,82 +136,85 @@ public final class ScreenCaptureService {
             return snapshots
         }
 
-        do {
-            let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
-            let myPID = ProcessInfo.processInfo.processIdentifier
-            let myBundleID = Bundle.main.bundleIdentifier
-            let ownApps = content.applications.filter { app in
-                app.processID == myPID || (myBundleID != nil && app.bundleIdentifier == myBundleID)
+        guard let content: SCShareableContent = await ScreenCaptureCallbackBridge.awaitOptionalResult({ done in
+            SCShareableContent.getExcludingDesktopWindows(false, onScreenWindowsOnly: true) { content, error in
+                done(content, error)
             }
-            let ownWindows = content.windows.filter { win in
-                ownApps.contains(where: { $0.processID == win.owningApplication?.processID })
-            }
-
-            let windowDescriptors: [CapturableWindowDescriptor] = content.windows.map { win in
-                CapturableWindowDescriptor(
-                    windowID: win.windowID,
-                    ownerPID: win.owningApplication?.processID ?? -1,
-                    ownerBundleID: win.owningApplication?.bundleIdentifier,
-                    windowLayer: win.windowLayer,
-                    isOnScreen: win.isOnScreen,
-                    frame: win.frame
-                )
-            }
-            let scWindowByID = Dictionary(uniqueKeysWithValues: content.windows.map { ($0.windowID, $0) })
-            let targetDisplays = content.displays.filter { displayIDs.contains($0.displayID) }
-            guard let firstDisplay = targetDisplays.first else {
-                return snapshots
-            }
-
-            // Run ONE sequential capture first so macOS Sequoia's periodic consent dialog
-            // can never stack multiple duplicate prompts across parallel display/window tasks.
-            let firstSelected = includeFloatingWindows
-                ? ScreenCaptureGeometry.selectFloatingWindows(
-                    candidatesFrontToBack: windowDescriptors,
-                    displayFrame: firstDisplay.frame,
-                    excludingPID: myPID,
-                    excludingBundleID: myBundleID
-                )
-                : []
-            let firstFilter: SCContentFilter
-            if includeFloatingWindows {
-                let firstSelectedSC = firstSelected.compactMap { scWindowByID[$0.descriptor.windowID] }
-                firstFilter = SCContentFilter(display: firstDisplay, excludingWindows: ownWindows + firstSelectedSC)
-            } else {
-                firstFilter = SCContentFilter(display: firstDisplay, excludingApplications: ownApps, exceptingWindows: [])
-            }
-            let firstW = max(1, min(Int(firstDisplay.width), 2560))
-            let firstH = max(1, min(Int(firstDisplay.height), 1600))
-            guard let gateBackdrop = await captureImageTexture(filter: firstFilter, width: firstW, height: firstH) else {
-                return snapshots
-            }
-
-            await withTaskGroup(of: (UInt32, DisplayCaptureSnapshot).self) { displayGroup in
-                for scDisplay in targetDisplays {
-                    let precomputed = (scDisplay.displayID == firstDisplay.displayID) ? gateBackdrop : nil
-                    displayGroup.addTask { [self] in
-                        let snapshot = await self.captureSingleDisplay(
-                            scDisplay: scDisplay,
-                            ownApps: ownApps,
-                            ownWindows: ownWindows,
-                            windowDescriptors: windowDescriptors,
-                            scWindowByID: scWindowByID,
-                            myPID: myPID,
-                            myBundleID: myBundleID,
-                            includeFloatingWindows: includeFloatingWindows,
-                            precomputedBackdrop: precomputed,
-                            generation: generation
-                        )
-                        return (scDisplay.displayID, snapshot)
-                    }
-                }
-
-                for await (id, snap) in displayGroup {
-                    snapshots[id] = snap
-                }
-            }
-        } catch {
+        }) else {
             return snapshots
+        }
+
+        let myPID = ProcessInfo.processInfo.processIdentifier
+        let myBundleID = Bundle.main.bundleIdentifier
+        let ownApps = content.applications.filter { app in
+            app.processID == myPID || (myBundleID != nil && app.bundleIdentifier == myBundleID)
+        }
+        let ownWindows = content.windows.filter { win in
+            ownApps.contains(where: { $0.processID == win.owningApplication?.processID })
+        }
+
+        let windowDescriptors: [CapturableWindowDescriptor] = content.windows.map { win in
+            CapturableWindowDescriptor(
+                windowID: win.windowID,
+                ownerPID: win.owningApplication?.processID ?? -1,
+                ownerBundleID: win.owningApplication?.bundleIdentifier,
+                windowLayer: win.windowLayer,
+                isOnScreen: win.isOnScreen,
+                frame: win.frame
+            )
+        }
+        let scWindowByID = Dictionary(uniqueKeysWithValues: content.windows.map { ($0.windowID, $0) })
+        let targetDisplays = content.displays.filter { displayIDs.contains($0.displayID) }
+        guard let firstDisplay = targetDisplays.first else {
+            return snapshots
+        }
+
+        // Run ONE sequential capture first so macOS Sequoia's periodic consent dialog
+        // can never stack multiple duplicate prompts across parallel display/window tasks.
+        let firstSelected = includeFloatingWindows
+            ? ScreenCaptureGeometry.selectFloatingWindows(
+                candidatesFrontToBack: windowDescriptors,
+                displayFrame: firstDisplay.frame,
+                excludingPID: myPID,
+                excludingBundleID: myBundleID
+            )
+            : []
+        let firstFilter: SCContentFilter
+        if includeFloatingWindows {
+            let firstSelectedSC = firstSelected.compactMap { scWindowByID[$0.descriptor.windowID] }
+            firstFilter = SCContentFilter(display: firstDisplay, excludingWindows: ownWindows + firstSelectedSC)
+        } else {
+            firstFilter = SCContentFilter(display: firstDisplay, excludingApplications: ownApps, exceptingWindows: [])
+        }
+        let firstW = max(1, min(Int(firstDisplay.width), 2560))
+        let firstH = max(1, min(Int(firstDisplay.height), 1600))
+        guard let gateBackdrop = await captureImageTexture(filter: firstFilter, width: firstW, height: firstH) else {
+            return snapshots
+        }
+
+        await withTaskGroup(of: (UInt32, DisplayCaptureSnapshot).self) { displayGroup in
+            for scDisplay in targetDisplays {
+                let precomputed = (scDisplay.displayID == firstDisplay.displayID) ? gateBackdrop : nil
+                displayGroup.addTask { [self] in
+                    let snapshot = await self.captureSingleDisplay(
+                        scDisplay: scDisplay,
+                        ownApps: ownApps,
+                        ownWindows: ownWindows,
+                        windowDescriptors: windowDescriptors,
+                        scWindowByID: scWindowByID,
+                        myPID: myPID,
+                        myBundleID: myBundleID,
+                        includeFloatingWindows: includeFloatingWindows,
+                        precomputedBackdrop: precomputed,
+                        generation: generation
+                    )
+                    return (scDisplay.displayID, snapshot)
+                }
+            }
+
+            for await (id, snap) in displayGroup {
+                snapshots[id] = snap
+            }
         }
 
         return snapshots
@@ -403,10 +433,11 @@ public final class ScreenCaptureService {
         cfg.showsCursor = false
         cfg.capturesAudio = false
 
-        guard let cgImage = try? await SCScreenshotManager.captureImage(
-            contentFilter: filter,
-            configuration: cfg
-        ) else {
+        guard let cgImage: CGImage = await ScreenCaptureCallbackBridge.awaitOptionalResult({ done in
+            SCScreenshotManager.captureImage(contentFilter: filter, configuration: cfg) { image, error in
+                done(image, error)
+            }
+        }) else {
             return nil
         }
         return try? renderer.makeTexture(from: cgImage)

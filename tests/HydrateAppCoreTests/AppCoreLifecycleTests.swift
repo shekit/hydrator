@@ -284,4 +284,32 @@ final class AppCoreLifecycleTests: XCTestCase {
         XCTAssertEqual(controller.state, .idle)
         XCTAssertEqual(controller.secondsUntilNextReminder, 60.0, accuracy: 1e-6)
     }
+
+    func testScreenCaptureCallbackBridgeHandlesNilNilAndDoubleInvokeSafely() async {
+        struct DummyError: Error {}
+
+        let okValue: Int? = await ScreenCaptureCallbackBridge.awaitOptionalResult { done in
+            done(42, nil)
+        }
+        XCTAssertEqual(okValue, 42)
+
+        let errValue: Int? = await ScreenCaptureCallbackBridge.awaitOptionalResult { done in
+            done(42, DummyError())
+        }
+        XCTAssertNil(errValue)
+
+        // Regression: macOS 15 SCScreenshotManager can invoke completion with (nil, nil),
+        // which traps in Swift's synthesized async thunk. Must return nil cleanly.
+        let nilNilValue: Int? = await ScreenCaptureCallbackBridge.awaitOptionalResult { done in
+            done(nil, nil)
+        }
+        XCTAssertNil(nilNilValue)
+
+        // Guard against duplicate callbacks resuming a continuation twice.
+        let doubleInvokeValue: Int? = await ScreenCaptureCallbackBridge.awaitOptionalResult { done in
+            done(nil, nil)
+            done(99, nil)
+        }
+        XCTAssertNil(doubleInvokeValue)
+    }
 }
